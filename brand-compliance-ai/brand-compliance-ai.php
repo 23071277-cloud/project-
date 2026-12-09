@@ -2635,6 +2635,119 @@ Output STRICT JSON schema:
 EOT;
     }
 
+    /**
+     * Unified single-call Gemini Vision audit for Theme Maker-Checker integration.
+     * Uses the exact same MAS FSG-03 / FSG-G04 / FSG-G02 / SDIC prompt and Settings as Audit Workspace.
+     *
+     * @param string $file_url
+     * @return array|false
+     */
+    public function audit_file_url_unified($file_url) {
+        $api_key = $this->get_api_key();
+        if (empty($api_key) || empty($file_url)) {
+            return false;
+        }
+
+        $file_bytes = null;
+        $mime_type  = 'image/jpeg';
+        $local_path = '';
+
+        if (function_exists('wp_upload_dir')) {
+            $upload_dir = wp_upload_dir();
+            if (!empty($upload_dir['baseurl']) && strpos($file_url, $upload_dir['baseurl']) === 0) {
+                $candidate = $upload_dir['basedir'] . substr($file_url, strlen($upload_dir['baseurl']));
+                if (file_exists($candidate)) {
+                    $local_path = $candidate;
+                }
+            }
+        }
+        if (empty($local_path) && defined('ABSPATH')) {
+            $parsed_path = parse_url($file_url, PHP_URL_PATH);
+            if (!empty($parsed_path) && file_exists(ABSPATH . ltrim($parsed_path, '/'))) {
+                $local_path = ABSPATH . ltrim($parsed_path, '/');
+            } elseif (!empty($parsed_path) && defined('WP_CONTENT_DIR') && strpos($parsed_path, '/wp-content/') !== false) {
+                $sub = substr($parsed_path, strpos($parsed_path, '/wp-content/') + 12);
+                if (file_exists(WP_CONTENT_DIR . '/' . $sub)) {
+                    $local_path = WP_CONTENT_DIR . '/' . $sub;
+                }
+            }
+        }
+
+        if (!empty($local_path) && file_exists($local_path)) {
+            $file_bytes = @file_get_contents($local_path);
+            $ext = strtolower(pathinfo($local_path, PATHINFO_EXTENSION));
+            if ($ext === 'png') $mime_type = 'image/png';
+            elseif ($ext === 'webp') $mime_type = 'image/webp';
+            elseif ($ext === 'pdf') $mime_type = 'application/pdf';
+            elseif ($ext === 'gif') $mime_type = 'image/gif';
+        }
+
+        if (empty($file_bytes)) {
+            $res = wp_remote_get($file_url, ['timeout' => 10, 'sslverify' => false]);
+            if (is_wp_error($res) || wp_remote_retrieve_response_code($res) !== 200) {
+                return false;
+            }
+            $file_bytes = wp_remote_retrieve_body($res);
+            $ct = wp_remote_retrieve_header($res, 'content-type');
+            if (!empty($ct)) {
+                $mime_type = explode(';', $ct)[0];
+            }
+        }
+
+        if (empty($file_bytes)) {
+            return false;
+        }
+
+        $approved_logos = get_option('bca_approved_logos', 'DBS, OCBC, UOB, Standard Chartered, HSBC, Citibank, PayNow, GrabPay, Visa, Mastercard, MariBank');
+        $custom_rules   = get_option('bca_custom_guidelines', '');
+        $system_prompt  = $this->get_system_prompt($approved_logos, $custom_rules);
+
+        $payload = [
+            'contents' => [[
+                'role'  => 'user',
+                'parts' => [
+                    ['text' => $system_prompt . "\n\nPlease perform a rigorous compliance audit on this marketing asset."],
+                    ['inlineData' => ['mimeType' => $mime_type, 'data' => base64_encode($file_bytes)]]
+                ]
+            ]],
+            'generationConfig' => [
+                'temperature'      => 0.1,
+                'maxOutputTokens'  => 4096,
+                'responseMimeType' => 'application/json'
+            ]
+        ];
+
+        $model = trim((string) get_option('bca_model_name', BCA_DEFAULT_MODEL));
+        $candidate_models = array_values(array_unique(array_filter([
+            $model ?: BCA_DEFAULT_MODEL,
+            'gemini-3.5-flash-lite',
+            'gemini-flash-lite-latest'
+        ])));
+
+        foreach ($candidate_models as $try_model) {
+            $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
+            $response = wp_remote_post($endpoint, [
+                'headers'   => ['Content-Type' => 'application/json'],
+                'body'      => wp_json_encode($payload),
+                'timeout'   => 30,
+                'sslverify' => true
+            ]);
+            if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
+                continue;
+            }
+            $data = json_decode(wp_remote_retrieve_body($response), true);
+            $raw_text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
+            $raw_text = preg_replace('/^```json\s*/i', '', trim($raw_text));
+            $raw_text = preg_replace('/\s*```$/', '', trim($raw_text));
+            $parsed = json_decode($raw_text, true);
+            if (is_array($parsed) && isset($parsed['check_01_foreign_logos'])) {
+                return $parsed;
+            }
+        }
+
+        return false;
+    }
+
     public function ajax_save_api_key() {
         if (!current_user_can('manage_options')) {
             wp_send_json_error(['message' => 'Unauthorized']);

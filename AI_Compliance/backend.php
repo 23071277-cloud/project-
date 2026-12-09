@@ -8253,7 +8253,11 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
         }
     }
 
-    // If no check_result records exist yet for this version, trigger real Gemini AI scoring once
+    // If ?rescore=1 is requested or no check_result records exist yet, trigger real Gemini AI scoring
+    $force_rescore = (isset($_GET['rescore']) && $_GET['rescore'] === '1');
+    if ($force_rescore) {
+        $existing_checks = [];
+    }
     if (empty($existing_checks) && !empty($file_url) && function_exists('pcs_run_ai_scoring_for_version')) {
         $run_res = pcs_run_ai_scoring_for_version($vid);
         if (is_array($run_res) && empty($run_res['error'])) {
@@ -8687,9 +8691,76 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
         $criteria = ['foreign_logo', 'guideline', 'mas_rule'];
         $results  = [];
 
+        // Prefer unified single-call BrandComplianceAIAuditor (exact same MAS FSG-03/G04/G02 prompt as Audit Workspace)
+        $unified_report = null;
+        if (class_exists('BrandComplianceAIAuditor') && method_exists('BrandComplianceAIAuditor', 'audit_file_url_unified')) {
+            $unified_res = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified($file_url);
+            if (is_array($unified_res) && isset($unified_res['check_01_foreign_logos'])) {
+                $c1 = $unified_res['check_01_foreign_logos'] ?? [];
+                $c2 = $unified_res['check_02_brand_guidelines'] ?? [];
+                $c3 = $unified_res['check_03_mas_rules'] ?? [];
+                $vios = $c3['mas_violations'] ?? [];
+                $first_vio = (!empty($vios) && is_array($vios[0])) ? $vios[0] : [];
+                $mas_analysis = $c3['reason'] ?? '';
+                if (!empty($first_vio['explanation'])) {
+                    $mas_analysis .= ' — ' . $first_vio['explanation'];
+                }
+
+                $unified_report = [
+                    'foreign_logo' => [
+                        'score'        => (int) ($c1['score'] ?? 0),
+                        'status'       => $c1['band'] ?? '',
+                        'finding'      => $c1['reason'] ?? '',
+                        'analysis'     => $c1['reason'] ?? '',
+                        'reason'       => $c1['reason'] ?? '',
+                        'source_quote' => $c1['source_quote'] ?? '',
+                        'regulatory_reference' => [
+                            'document'    => 'Standard Bank Brand Governance & Trademark Clearance Manual',
+                            'section'     => 'Section 3.4 - Intellectual Property & Third-Party Marks',
+                            'page_number' => 8,
+                            'page_context'=> ''
+                        ]
+                    ],
+                    'guideline' => [
+                        'score'        => (int) ($c2['score'] ?? 0),
+                        'status'       => $c2['band'] ?? '',
+                        'finding'      => $c2['reason'] ?? '',
+                        'analysis'     => $c2['reason'] ?? '',
+                        'reason'       => $c2['reason'] ?? '',
+                        'source_quote' => $c2['source_quote'] ?? '',
+                        'regulatory_reference' => [
+                            'document'    => 'Corporate Visual Identity Specification Guidelines',
+                            'section'     => 'Section 2.1 - Core Palette and Visual Exclusion Clearances',
+                            'page_number' => 5,
+                            'page_context'=> ''
+                        ]
+                    ],
+                    'mas_rule' => [
+                        'score'        => (int) ($c3['score'] ?? 0),
+                        'status'       => $c3['band'] ?? '',
+                        'finding'      => $first_vio['detected_text'] ?? ($c3['reason'] ?? ''),
+                        'analysis'     => $mas_analysis,
+                        'reason'       => $c3['reason'] ?? '',
+                        'source_quote' => $c3['source_quote'] ?? '',
+                        'regulatory_reference' => [
+                            'document'         => 'MAS Guidelines on Digital Advertising & Fair Dealing (FSG-03 / FSG-G04)',
+                            'section'          => $first_vio['matched_rule_id'] ?? 'MAS FSG-03 Safeguard 2',
+                            'page_number'      => 10,
+                            'violation_clause' => $first_vio['detected_text'] ?? '',
+                            'page_context'     => $first_vio['recommended_correction'] ?? ''
+                        ]
+                    ]
+                ];
+            }
+        }
+
         foreach ($criteria as $criterion) {
-            $raw_response = function_exists('pcs_call_gemini_api') ? pcs_call_gemini_api($file_url, $criterion) : '';
-            $data = json_decode($raw_response, true);
+            if (is_array($unified_report) && isset($unified_report[$criterion])) {
+                $data = $unified_report[$criterion];
+            } else {
+                $raw_response = function_exists('pcs_call_gemini_api') ? pcs_call_gemini_api($file_url, $criterion) : '';
+                $data = json_decode($raw_response, true);
+            }
 
             if (!is_array($data)) {
                 $data = [
