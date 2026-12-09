@@ -8253,6 +8253,32 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
         }
     }
 
+    // If no check_result records exist yet for this version, trigger real Gemini AI scoring once
+    if (empty($existing_checks) && !empty($file_url) && function_exists('pcs_run_ai_scoring_for_version')) {
+        $run_res = pcs_run_ai_scoring_for_version($vid);
+        if (is_array($run_res) && empty($run_res['error'])) {
+            foreach ($run_res as $crit => $r_item) {
+                $existing_checks[$crit] = [
+                    'score'           => (int) ($r_item['score'] ?? 0),
+                    'quote'           => $r_item['source_quote'] ?? '',
+                    'reason'          => $r_item['reason'] ?? '',
+                    'rule'            => '',
+                    'finding'         => $r_item['finding'] ?? '',
+                    'analysis'        => $r_item['analysis'] ?? '',
+                    'id'              => (int) ($r_item['check_id'] ?? 0),
+                    'marker_top'      => '',
+                    'marker_left'     => '',
+                    'marker_location' => '',
+                    'doc_name'        => $r_item['regulatory_doc'] ?? '',
+                    'section'         => $r_item['regulatory_section'] ?? '',
+                    'page_number'     => (int) ($r_item['page_number'] ?? 1),
+                    'page_context'    => $r_item['page_context'] ?? '',
+                    'source_url'      => ''
+                ];
+            }
+        }
+    }
+
     // Helper to detect and replace legacy Vietnamese text
     $is_vn_text = function($str) {
         if (empty($str)) return false;
@@ -8298,37 +8324,11 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     $is_revised_v = ($ver_num > 1);
 
     // =========================================================================
-    // DYNAMIC PASS / FAIL RESOLUTION FOR DEMO & LIVE EVALUATION
+    // REAL GEMINI AI SCORE RESOLUTION (NO FILENAME REGEX OR 95/88/94 FALLBACK)
     // =========================================================================
-    $is_pass_file = (bool) preg_match('/(pass|clean|compliant|safe|premier|wealth|banner|valid)/i', $file_name);
-    $is_fail_file = (bool) preg_match('/(fail|dbs|ocbc|uob|hsbc|citi|visa|mastercard|crypto|guarantee|profit|neon|clutter|violation)/i', $file_name);
-
-    // 1. Foreign Logo
-    if ($is_fail_file && preg_match('/(dbs|ocbc|uob|hsbc|citi|visa|mastercard|crypto|competitor|fail)/i', $file_name)) {
-        $score_foreign = 20;
-    } elseif ($is_pass_file) {
-        $score_foreign = 95;
-    } else {
-        $score_foreign = $existing_checks['foreign_logo']['score'] ?? 95;
-    }
-
-    // 2. Guideline
-    if ($is_fail_file && preg_match('/(neon|clutter|red|conflict|violation|fail)/i', $file_name)) {
-        $score_guideline = 30;
-    } elseif ($is_pass_file) {
-        $score_guideline = 92;
-    } else {
-        $score_guideline = $existing_checks['guideline']['score'] ?? 88;
-    }
-
-    // 3. MAS Rule
-    if ($is_fail_file && preg_match('/(guarantee|profit|return|yield|free|0%|fail)/i', $file_name)) {
-        $score_mas = 18;
-    } elseif ($is_pass_file) {
-        $score_mas = 94;
-    } else {
-        $score_mas = $existing_checks['mas_rule']['score'] ?? 94;
-    }
+    $score_foreign   = isset($existing_checks['foreign_logo']['score']) ? (int) $existing_checks['foreign_logo']['score'] : 0;
+    $score_guideline = isset($existing_checks['guideline']['score'])    ? (int) $existing_checks['guideline']['score']    : 0;
+    $score_mas       = isset($existing_checks['mas_rule']['score'])     ? (int) $existing_checks['mas_rule']['score']     : 0;
 
     $quote_foreign = !empty($existing_checks['foreign_logo']['quote'])
         ? $existing_checks['foreign_logo']['quote']

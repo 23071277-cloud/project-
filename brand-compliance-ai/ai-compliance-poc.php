@@ -35,8 +35,17 @@ if ( ! function_exists( 'pcs_call_gemini_api' ) ) {
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE );
     }
 
-    // 1. Kiểm tra nếu có GEMINI_API_KEY được khai báo trong wp-config.php hoặc DB options
-    $gemini_api_key = defined( 'GEMINI_API_KEY' ) ? GEMINI_API_KEY : get_option( 'gemini_api_key', '' );
+    // 1. Resolve API Key (prioritize Brand Compliance Settings bca_api_key, then constants/legacy option)
+    $gemini_api_key = trim((string) get_option('bca_api_key', ''));
+    if (empty($gemini_api_key) && defined('BCA_GEMINI_API_KEY') && trim((string) BCA_GEMINI_API_KEY) !== '') {
+        $gemini_api_key = trim((string) BCA_GEMINI_API_KEY);
+    }
+    if (empty($gemini_api_key) && defined('GEMINI_API_KEY') && trim((string) GEMINI_API_KEY) !== '') {
+        $gemini_api_key = trim((string) GEMINI_API_KEY);
+    }
+    if (empty($gemini_api_key)) {
+        $gemini_api_key = trim((string) get_option('gemini_api_key', ''));
+    }
 
     if ( ! empty( $gemini_api_key ) ) {
         $real_ai_result = pcs_call_real_gemini_vision( $file_url, $criterion, $gemini_api_key, $prompt_version );
@@ -139,10 +148,18 @@ You must output strictly valid JSON matching this schema:
   }
 }";
 
-    $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' . urlencode( $api_key );
+    $configured_model = trim((string) get_option('bca_model_name', 'gemini-3.5-flash-lite'));
+    if (empty($configured_model)) {
+        $configured_model = 'gemini-3.5-flash-lite';
+    }
+    $candidate_models = array_values(array_unique([
+        $configured_model,
+        'gemini-3.5-flash-lite',
+        'gemini-flash-lite-latest',
+    ]));
 
     $payload_parts = [
-        [ 'text' => "Audit criterion: {$criterion}. Prompt version: {$prompt_version}. Please inspect the attached marketing creative." ]
+        [ 'text' => "Audit criterion: {$criterion}. Prompt version: {$prompt_version}. Please inspect the attached marketing creative carefully and score strictly based on actual visual/textual content." ]
     ];
 
     if ( $image_data ) {
@@ -176,12 +193,19 @@ You must output strictly valid JSON matching this schema:
         ]
     ];
 
-    $api_res = wp_remote_post( $endpoint, [
-        'headers'   => [ 'Content-Type' => 'application/json' ],
-        'body'      => wp_json_encode( $request_body ),
-        'timeout'   => 10,
-        'sslverify' => false,
-    ] );
+    $api_res = null;
+    foreach ($candidate_models as $try_model) {
+        $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
+        $api_res = wp_remote_post( $endpoint, [
+            'headers'   => [ 'Content-Type' => 'application/json' ],
+            'body'      => wp_json_encode( $request_body ),
+            'timeout'   => 25,
+            'sslverify' => true,
+        ] );
+        if ( ! is_wp_error( $api_res ) && wp_remote_retrieve_response_code( $api_res ) === 200 ) {
+            break;
+        }
+    }
 
     if ( is_wp_error( $api_res ) || wp_remote_retrieve_response_code( $api_res ) !== 200 ) {
         return false; // Fallback to heuristic
