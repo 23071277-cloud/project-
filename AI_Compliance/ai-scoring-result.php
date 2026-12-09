@@ -1736,11 +1736,40 @@ if (!function_exists('pcs_render_score_status_icon')) {
         </section>
 
         <!-- 04. SECTION: DETAILED AI ASSESSMENT (EDITORIAL 3 FULL-WIDTH BANDS) -->
+        <?php
+            $ov_verdict = strtoupper((string) ($screenData['overall_verdict'] ?? ''));
+            $ov_score   = (int) ($screenData['overall_score'] ?? 0);
+            $ov_summary = (string) ($screenData['verdict_summary'] ?? '');
+            $ov_actions = $screenData['human_checker_actions'] ?? [];
+            $ov_is_fail = ($ov_verdict === 'FAIL');
+            $ov_is_pass = ($ov_verdict === 'PASS');
+            $ov_bg      = $ov_is_pass ? '#ECFDF5' : ($ov_is_fail ? '#FEF2F2' : '#FFFBEB');
+            $ov_bdr     = $ov_is_pass ? '#A7F3D0' : ($ov_is_fail ? '#FECACA' : '#FDE68A');
+            $ov_badge_bg= $ov_is_pass ? '#15803D' : ($ov_is_fail ? '#DC2626' : '#D97706');
+            $rescore_url = add_query_arg('rescore', '1');
+        ?>
         <section class="detailed-assessment-section">
-            <div style="display: flex; align-items: baseline; gap: 8px;">
-                <h2 style="color: #161B2E; font-size: 18px; font-weight: 700; line-height: 24px;">AI Assessment Details</h2>
-                <span style="color: #464651; font-size: 12px;">(3 heuristic evaluation checks)</span>
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                <div style="display: flex; align-items: baseline; gap: 8px;">
+                    <h2 style="color: #161B2E; font-size: 18px; font-weight: 700; line-height: 24px;">AI Assessment Details &amp; Regulatory Evidence</h2>
+                    <span style="color: #464651; font-size: 12px;">(MAS Regulated Gemini Vision Audit)</span>
+                </div>
+                <a href="<?= esc_url($rescore_url) ?>" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; background: #EEF2FF; color: #3730A3; border: 1px solid #C7D2FE; font-size: 12px; font-weight: 600; text-decoration: none;">
+                    &#8635; Re-run AI Audit
+                </a>
             </div>
+
+            <?php if (!empty($ov_verdict)): ?>
+            <div style="background: <?= $ov_bg ?>; border: 1px solid <?= $ov_bdr ?>; border-radius: 12px; padding: 16px 20px; margin-top: 12px; margin-bottom: 16px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px;">
+                    <span style="display: inline-block; background: <?= $ov_badge_bg ?>; color: #ffffff; font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 6px; letter-spacing: 0.04em;"><?= esc_html(str_replace('_', ' ', $ov_verdict)) ?></span>
+                    <span style="font-size: 20px; font-weight: 800; color: #161B2E;">Overall Score: <?= $ov_score ?>/100</span>
+                </div>
+                <?php if (!empty($ov_summary)): ?>
+                    <p style="margin: 0; color: #1E293B; font-size: 13.5px; line-height: 1.55;"><?= esc_html($ov_summary) ?></p>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
 
             <!-- BAND 01: Foreign Logos -->
             <div class="editorial-band-card editorial-band-white" id="band-foreign-logo">
@@ -1785,6 +1814,12 @@ if (!function_exists('pcs_render_score_status_icon')) {
                             <span class="compliance-breakdown-label">Compliance<br>Analysis:</span>
                             <span class="compliance-breakdown-val"><?= esc_html($chk1['analysis'] ?? $chk1['reason'] ?? 'Meets Rule FL-01 & Brand Identity Standards.') ?></span>
                         </div>
+                        <?php if (!empty($chk1['source_quote'])): ?>
+                        <div class="compliance-breakdown-item" style="border-left: 3px solid #2271B1; padding-left: 10px; background: #F8FAFC; border-radius: 0 6px 6px 0;">
+                            <span class="compliance-breakdown-label">Grounding<br>Quote:</span>
+                            <span class="compliance-breakdown-val" style="font-style: italic; color: #334155;"><?= esc_html($chk1['source_quote']) ?></span>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
 
@@ -1862,6 +1897,12 @@ if (!function_exists('pcs_render_score_status_icon')) {
                             <span class="compliance-breakdown-label">Compliance<br>Analysis:</span>
                             <span class="compliance-breakdown-val"><?= esc_html($chk2['analysis'] ?? $chk2['reason'] ?? 'Audited against Corporate Visual Identity Specification Guidelines.') ?></span>
                         </div>
+                        <?php if (!empty($chk2['source_quote'])): ?>
+                        <div class="compliance-breakdown-item" style="border-left: 3px solid #2271B1; padding-left: 10px; background: #F8FAFC; border-radius: 0 6px 6px 0;">
+                            <span class="compliance-breakdown-label">Grounding<br>Quote:</span>
+                            <span class="compliance-breakdown-val" style="font-style: italic; color: #334155;"><?= esc_html($chk2['source_quote']) ?></span>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
 
@@ -1948,6 +1989,12 @@ if (!function_exists('pcs_render_score_status_icon')) {
                             <span class="compliance-breakdown-label">Compliance<br>Analysis:</span>
                             <span class="compliance-breakdown-val"><?= esc_html($chk3['analysis'] ?? $chk3['reason'] ?? 'Audited against MAS Guidelines on Standards of Conduct Section 5.2.') ?></span>
                         </div>
+                        <?php if (!empty($chk3['source_quote'])): ?>
+                        <div class="compliance-breakdown-item" style="border-left: 3px solid #2271B1; padding-left: 10px; background: #F8FAFC; border-radius: 0 6px 6px 0;">
+                            <span class="compliance-breakdown-label">Grounding<br>Quote:</span>
+                            <span class="compliance-breakdown-val" style="font-style: italic; color: #334155;"><?= esc_html($chk3['source_quote']) ?></span>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
 
@@ -1981,6 +2028,72 @@ if (!function_exists('pcs_render_score_status_icon')) {
                     </div>
                 </div>
             </div>
+
+            <?php $mas_violations = $chk3['mas_violations'] ?? []; ?>
+            <?php if (!empty($mas_violations)): ?>
+            <div style="margin-top: 14px; background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 12px; padding: 18px 20px;">
+                <div style="font-size: 12px; font-weight: 800; color: #9A3412; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 12px;">
+                    &#9888; Detected Regulatory Violations &amp; Traceable Evidence (<?= count($mas_violations) ?>)
+                </div>
+                <?php foreach ($mas_violations as $vio):
+                    $sev = strtoupper((string) ($vio['severity'] ?? 'HIGH'));
+                    $sev_bg = ($sev === 'CRITICAL') ? '#DC2626' : (($sev === 'HIGH') ? '#EA580C' : '#D97706');
+                ?>
+                <div style="background: #FFFFFF; border: 1px solid #FDBA74; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                        <strong style="color: #9A3412; font-size: 13px;"><?= esc_html($vio['violation_id'] ?? 'MAS-VIO-01') ?> · <?= esc_html($vio['matched_rule_id'] ?? '') ?></strong>
+                        <div style="display: flex; gap: 6px; align-items: center;">
+                            <span style="background: <?= $sev_bg ?>; color: #fff; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 4px;"><?= esc_html($sev) ?> RISK</span>
+                            <span style="background: #DCFCE7; color: #166534; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 4px;">&#10003; Verified against MAS PDF</span>
+                        </div>
+                    </div>
+                    <?php if (!empty($vio['detected_text'])): ?>
+                    <div style="background: #FEF2F2; border: 1px solid #FECACA; border-radius: 6px; padding: 8px 10px; font-size: 12.5px; color: #991B1B; margin-bottom: 10px;">
+                        <strong>Detected Marketing Text:</strong> &ldquo;<?= esc_html($vio['detected_text']) ?>&rdquo;
+                    </div>
+                    <?php endif; ?>
+                    <div style="font-size: 12.5px; color: #334155; line-height: 1.55; margin-bottom: 10px;">
+                        <div><strong>MAS Document:</strong> <?= esc_html($vio['doc_title'] ?? '') ?></div>
+                        <div><strong>Authority:</strong> Monetary Authority of Singapore (MAS)</div>
+                        <div><strong>Exact Reference:</strong> <?= esc_html($vio['section'] ?? '') ?></div>
+                        <div><strong>Original PDF Page:</strong> Page <?= (int) ($vio['page'] ?? 1) ?></div>
+                    </div>
+                    <?php if (!empty($vio['clause'])): ?>
+                    <div style="background: #FEFCE8; border: 1px solid #FDE047; border-radius: 6px; padding: 10px 12px; font-size: 12px; color: #422006; line-height: 1.5; margin-bottom: 10px;">
+                        <div style="font-weight: 700; margin-bottom: 3px;">Verbatim Regulatory Clause:</div>
+                        <div><?= esc_html($vio['clause']) ?></div>
+                    </div>
+                    <?php endif; ?>
+                    <?php if (!empty($vio['explanation'])): ?>
+                    <div style="font-size: 12.5px; color: #1E293B; margin-bottom: 6px;">
+                        <strong>Why this conflicts:</strong> <?= esc_html($vio['explanation']) ?>
+                    </div>
+                    <?php endif; ?>
+                    <?php if (!empty($vio['recommended_correction'])): ?>
+                    <div style="font-size: 12.5px; color: #166534; margin-bottom: 10px;">
+                        <strong>Recommended Action:</strong> <?= esc_html($vio['recommended_correction']) ?>
+                    </div>
+                    <?php endif; ?>
+                    <?php if (!empty($vio['pdf_url'])): ?>
+                    <a href="<?= esc_url($vio['pdf_url']) ?>" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; background: #EA580C; color: #ffffff; font-size: 12px; font-weight: 700; padding: 7px 14px; border-radius: 6px; text-decoration: none;">
+                        View Original MAS PDF (Page <?= (int) ($vio['page'] ?? 1) ?>) &nearr;
+                    </a>
+                    <?php endif; ?>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
+
+            <?php if (!empty($ov_actions)): ?>
+            <div style="margin-top: 14px; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 12px; padding: 16px 20px;">
+                <div style="font-size: 13.5px; font-weight: 700; color: #0F172A; margin-bottom: 8px;">Human Checker Guidance &amp; Next Steps</div>
+                <ul style="margin: 0; padding-left: 18px; color: #334155; font-size: 12.5px; line-height: 1.65;">
+                    <?php foreach ($ov_actions as $act): ?>
+                        <li><?= esc_html($act) ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+            <?php endif; ?>
             </div>
         </section>
 

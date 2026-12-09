@@ -7677,9 +7677,29 @@ function get_smart_maker_upload_data($campaign_id = 0, $asset_id = 0, $mode = ''
 
     $return_url = (function_exists('pcs_url') ? pcs_url('detail-asset-maker.php') : 'detail-asset-maker.php') . '?campaign_id=' . $cid;
 
+    $overall_verdict = get_post_meta($vid, '_overall_verdict', true);
+    $overall_score   = get_post_meta($vid, '_overall_score', true);
+    $verdict_summary = get_post_meta($vid, '_verdict_summary', true);
+    $checker_actions_raw = get_post_meta($vid, '_human_checker_actions', true);
+    $checker_actions = !empty($checker_actions_raw) ? json_decode($checker_actions_raw, true) : [];
+
+    if ($overall_score === '' || $overall_score === null) {
+        $overall_score = (int) round(($score_foreign + $score_guideline + $score_mas) / 3);
+    } else {
+        $overall_score = (int) $overall_score;
+    }
+    if (empty($overall_verdict)) {
+        $min_s = min($score_foreign, $score_guideline, $score_mas);
+        $overall_verdict = ($min_s <= 30 || $overall_score <= 50) ? 'FAIL' : (($min_s <= 70 || $overall_score <= 70) ? 'NEEDS_HUMAN_LOOK' : 'PASS');
+    }
+
     return [
-        'is_empty'          => false,
-        'current_user'      => $current_user,
+        'is_empty'              => false,
+        'overall_verdict'       => $overall_verdict,
+        'overall_score'         => $overall_score,
+        'verdict_summary'       => $verdict_summary,
+        'human_checker_actions' => is_array($checker_actions) ? $checker_actions : [],
+        'current_user'          => $current_user,
         'user_role'         => $user_role,
         'campaign'          => $campaign_data,
         'assets'            => $assets,
@@ -7997,9 +8017,29 @@ function get_ai_scoring_progress_data($target_version_id = 0, $target_asset_id =
         $return_url = function_exists('pcs_url') ? pcs_url('maker-dashboard.php') : 'maker-dashboard.php';
     }
 
+    $overall_verdict = get_post_meta($vid, '_overall_verdict', true);
+    $overall_score   = get_post_meta($vid, '_overall_score', true);
+    $verdict_summary = get_post_meta($vid, '_verdict_summary', true);
+    $checker_actions_raw = get_post_meta($vid, '_human_checker_actions', true);
+    $checker_actions = !empty($checker_actions_raw) ? json_decode($checker_actions_raw, true) : [];
+
+    if ($overall_score === '' || $overall_score === null) {
+        $overall_score = (int) round(($score_foreign + $score_guideline + $score_mas) / 3);
+    } else {
+        $overall_score = (int) $overall_score;
+    }
+    if (empty($overall_verdict)) {
+        $min_s = min($score_foreign, $score_guideline, $score_mas);
+        $overall_verdict = ($min_s <= 30 || $overall_score <= 50) ? 'FAIL' : (($min_s <= 70 || $overall_score <= 70) ? 'NEEDS_HUMAN_LOOK' : 'PASS');
+    }
+
     return [
-        'is_empty'          => false,
-        'current_user'      => $current_user,
+        'is_empty'              => false,
+        'overall_verdict'       => $overall_verdict,
+        'overall_score'         => $overall_score,
+        'verdict_summary'       => $verdict_summary,
+        'human_checker_actions' => is_array($checker_actions) ? $checker_actions : [],
+        'current_user'          => $current_user,
         'user_role'         => $user_role,
         'campaign'          => [
             'id'   => $cid,
@@ -8232,6 +8272,8 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
         $p_num   = (int) get_post_meta($cr->ID, '_page_number', true);
         $p_ctx   = get_post_meta($cr->ID, '_page_context', true);
         $s_url   = get_post_meta($cr->ID, '_source_url', true);
+        $vios_raw = get_post_meta($cr->ID, '_mas_violations', true);
+        $vios     = !empty($vios_raw) ? json_decode($vios_raw, true) : [];
         if ($crit) {
             $existing_checks[$crit] = [
                 'score'           => $sc,
@@ -8248,7 +8290,8 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
                 'section'         => $reg_sec,
                 'page_number'     => $p_num,
                 'page_context'    => $p_ctx,
-                'source_url'      => $s_url
+                'source_url'      => $s_url,
+                'mas_violations'  => is_array($vios) ? $vios : []
             ];
         }
     }
@@ -8277,7 +8320,8 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
                     'section'         => $r_item['regulatory_section'] ?? '',
                     'page_number'     => (int) ($r_item['page_number'] ?? 1),
                     'page_context'    => $r_item['page_context'] ?? '',
-                    'source_url'      => ''
+                    'source_url'      => $r_item['source_url'] ?? '',
+                    'mas_violations'  => $r_item['mas_violations'] ?? []
                 ];
             }
         }
@@ -8600,7 +8644,8 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
             'source_sub'     => 'Page ' . $page_num_3 . ' · ' . $sec_name_3,
             'source_url'     => $source_url_3,
             'source_quote'   => $quote_mas,
-            'source_doc_name'=> $doc_name_3
+            'source_doc_name'=> $doc_name_3,
+            'mas_violations' => $existing_checks['mas_rule']['mas_violations'] ?? []
         ]
     ];
 
@@ -8615,9 +8660,29 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
         'mode'        => 'new_version'
     ]);
 
+    $overall_verdict = get_post_meta($vid, '_overall_verdict', true);
+    $overall_score   = get_post_meta($vid, '_overall_score', true);
+    $verdict_summary = get_post_meta($vid, '_verdict_summary', true);
+    $checker_actions_raw = get_post_meta($vid, '_human_checker_actions', true);
+    $checker_actions = !empty($checker_actions_raw) ? json_decode($checker_actions_raw, true) : [];
+
+    if ($overall_score === '' || $overall_score === null) {
+        $overall_score = (int) round(($score_foreign + $score_guideline + $score_mas) / 3);
+    } else {
+        $overall_score = (int) $overall_score;
+    }
+    if (empty($overall_verdict)) {
+        $min_s = min($score_foreign, $score_guideline, $score_mas);
+        $overall_verdict = ($min_s <= 30 || $overall_score <= 50) ? 'FAIL' : (($min_s <= 70 || $overall_score <= 70) ? 'NEEDS_HUMAN_LOOK' : 'PASS');
+    }
+
     return [
-        'is_empty'          => false,
-        'current_user'      => $current_user,
+        'is_empty'              => false,
+        'overall_verdict'       => $overall_verdict,
+        'overall_score'         => $overall_score,
+        'verdict_summary'       => $verdict_summary,
+        'human_checker_actions' => is_array($checker_actions) ? $checker_actions : [],
+        'current_user'          => $current_user,
         'user_role'         => $user_role,
         'campaign'          => [
             'id'   => $cid,
@@ -8700,11 +8765,43 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
                 $c2 = $unified_res['check_02_brand_guidelines'] ?? [];
                 $c3 = $unified_res['check_03_mas_rules'] ?? [];
                 $vios = $c3['mas_violations'] ?? [];
-                $first_vio = (!empty($vios) && is_array($vios[0])) ? $vios[0] : [];
+                $catalog = method_exists('BrandComplianceAIAuditor', 'get_mas_rule_catalog')
+                    ? BrandComplianceAIAuditor::get_instance()->get_mas_rule_catalog()
+                    : [];
+                $enriched_vios = [];
+                $pdf_proxy = admin_url('admin-ajax.php?action=bca_get_mas_pdf&doc_id=');
+                foreach ($vios as $v) {
+                    if (!is_array($v)) continue;
+                    $rule_id = $v['matched_rule_id'] ?? 'MAS-RULE-01';
+                    $meta_r  = $catalog[$rule_id] ?? ($catalog['MAS-RULE-01'] ?? []);
+                    $doc_id  = $meta_r['doc_id'] ?? 'MAS-FSG-03';
+                    $pg      = (int) ($meta_r['page'] ?? 10);
+                    $enriched_vios[] = [
+                        'violation_id'           => $v['violation_id'] ?? 'MAS-VIO-' . (count($enriched_vios) + 1),
+                        'detected_text'          => $v['detected_text'] ?? '',
+                        'matched_rule_id'        => $rule_id,
+                        'explanation'            => $v['explanation'] ?? '',
+                        'severity'               => $v['severity'] ?? 'High',
+                        'recommended_correction' => $v['recommended_correction'] ?? '',
+                        'doc_id'                 => $doc_id,
+                        'doc_title'              => $meta_r['doc_title'] ?? 'MAS Guidelines on Digital Advertising Activities (FSG-03)',
+                        'section'                => $meta_r['section'] ?? 'Section 5 - Market Conduct Safeguards',
+                        'page'                   => $pg,
+                        'clause'                 => $meta_r['clause'] ?? '',
+                        'pdf_url'                => $pdf_proxy . urlencode($doc_id) . '#page=' . $pg
+                    ];
+                }
+
+                $first_vio = !empty($enriched_vios) ? $enriched_vios[0] : [];
                 $mas_analysis = $c3['reason'] ?? '';
                 if (!empty($first_vio['explanation'])) {
                     $mas_analysis .= ' — ' . $first_vio['explanation'];
                 }
+
+                update_post_meta($version_id, '_overall_verdict', sanitize_text_field($unified_res['overall_verdict'] ?? ''));
+                update_post_meta($version_id, '_overall_score', intval($unified_res['overall_score'] ?? 0));
+                update_post_meta($version_id, '_verdict_summary', sanitize_textarea_field($unified_res['verdict_summary'] ?? ''));
+                update_post_meta($version_id, '_human_checker_actions', wp_json_encode($unified_res['human_checker_actions'] ?? []));
 
                 $unified_report = [
                     'foreign_logo' => [
@@ -8736,18 +8833,20 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
                         ]
                     ],
                     'mas_rule' => [
-                        'score'        => (int) ($c3['score'] ?? 0),
-                        'status'       => $c3['band'] ?? '',
-                        'finding'      => $first_vio['detected_text'] ?? ($c3['reason'] ?? ''),
-                        'analysis'     => $mas_analysis,
-                        'reason'       => $c3['reason'] ?? '',
-                        'source_quote' => $c3['source_quote'] ?? '',
+                        'score'          => (int) ($c3['score'] ?? 0),
+                        'status'         => $c3['band'] ?? '',
+                        'finding'        => $c3['reason'] ?? '',
+                        'analysis'       => $mas_analysis,
+                        'reason'         => $c3['reason'] ?? '',
+                        'source_quote'   => $c3['source_quote'] ?? '',
+                        'mas_violations' => $enriched_vios,
+                        'source_url'     => $first_vio['pdf_url'] ?? ($pdf_proxy . 'MAS-FSG-03#page=10'),
                         'regulatory_reference' => [
-                            'document'         => 'MAS Guidelines on Digital Advertising & Fair Dealing (FSG-03 / FSG-G04)',
-                            'section'          => $first_vio['matched_rule_id'] ?? 'MAS FSG-03 Safeguard 2',
-                            'page_number'      => 10,
+                            'document'         => $first_vio['doc_title'] ?? 'MAS Guidelines on Digital Advertising & Fair Dealing (FSG-03 / FSG-G04)',
+                            'section'          => $first_vio['section'] ?? ($first_vio['matched_rule_id'] ?? 'MAS FSG-03 Safeguard 2'),
+                            'page_number'      => (int) ($first_vio['page'] ?? 10),
                             'violation_clause' => $first_vio['detected_text'] ?? '',
-                            'page_context'     => $first_vio['recommended_correction'] ?? ''
+                            'page_context'     => $first_vio['clause'] ?? ''
                         ]
                     ]
                 ];
@@ -8827,6 +8926,12 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
             update_post_meta($check_id, '_regulatory_section',  $reg_section);
             update_post_meta($check_id, '_page_number',         $page_number);
             update_post_meta($check_id, '_page_context',        $page_context);
+            if (!empty($data['source_url'])) {
+                update_post_meta($check_id, '_source_url', esc_url_raw($data['source_url']));
+            }
+            if (isset($data['mas_violations'])) {
+                update_post_meta($check_id, '_mas_violations', wp_json_encode($data['mas_violations']));
+            }
             update_post_meta($check_id, '_evaluated_at',        current_time('mysql'));
 
             if ($criterion === 'foreign_logo') {
@@ -8855,7 +8960,9 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
                 'regulatory_doc'     => $reg_doc,
                 'regulatory_section' => $reg_section,
                 'page_number'        => $page_number,
-                'page_context'       => $page_context
+                'page_context'       => $page_context,
+                'source_url'         => $data['source_url'] ?? '',
+                'mas_violations'     => $data['mas_violations'] ?? []
             ];
         }
 

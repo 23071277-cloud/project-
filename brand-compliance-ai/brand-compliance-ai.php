@@ -2636,6 +2636,70 @@ EOT;
     }
 
     /**
+     * Authoritative MAS Rule Catalog (MAS-RULE-01 .. MAS-RULE-08) for traceable citations.
+     */
+    public function get_mas_rule_catalog() {
+        return [
+            'MAS-RULE-01' => [
+                'doc_id'    => 'MAS-FSG-03',
+                'doc_title' => 'Guidelines on Standards of Conduct for Digital Advertising Activities (FSG-03)',
+                'section'   => 'Section 5 - Market Conduct Safeguards • Safeguard 2, Paragraphs 5.3 & 5.4',
+                'page'      => 10,
+                'clause'    => '5.4 Financial institutions should ensure that each advertisement is not misleading when viewed on its own. Each post on digital media should not rely on information presented elsewhere to clarify misleading aspects or provide balance to its content. Regardless of the format of advertisements, financial institutions should ensure that key disclosures on salient risks, provisions, and other caveats are legible, presented clearly and displayed prominently.'
+            ],
+            'MAS-RULE-02' => [
+                'doc_id'    => 'MAS-FSG-03',
+                'doc_title' => 'Guidelines on Standards of Conduct for Digital Advertising Activities (FSG-03)',
+                'section'   => 'Section 5 - Market Conduct Safeguards • Safeguard 2, Example 2.1(a)',
+                'page'      => 11,
+                'clause'    => 'Example 2.1(a): When advertised returns depend on holding periods, this condition is clearly stated.'
+            ],
+            'MAS-RULE-03' => [
+                'doc_id'    => 'MAS-FSG-03',
+                'doc_title' => 'Guidelines on Standards of Conduct for Digital Advertising Activities (FSG-03)',
+                'section'   => 'Section 5 - Market Conduct Safeguards • Safeguard 2, Example 2.1(b)',
+                'page'      => 11,
+                'clause'    => 'Example 2.1(b): Illustrative examples or historical information on investment returns are accompanied by clear statements that historical returns are not indicative of future investment performance.'
+            ],
+            'MAS-RULE-04' => [
+                'doc_id'    => 'MAS-FSG-03',
+                'doc_title' => 'Guidelines on Standards of Conduct for Digital Advertising Activities (FSG-03)',
+                'section'   => 'Section 5 - Market Conduct Safeguards • Safeguard 2, Example 2.1(d)',
+                'page'      => 11,
+                'clause'    => 'Example 2.1(d): For advertisements presented in carousel format, the relevant disclosures are presented clearly and prominently on every frame or on the first frame of the advertisement.'
+            ],
+            'MAS-RULE-05' => [
+                'doc_id'    => 'MAS-FSG-G04',
+                'doc_title' => 'Guidelines on Fair Dealing - Board and Senior Management Responsibilities for Delivering Fair Dealing Outcomes to Customers (FSG-G04)',
+                'section'   => 'Section 4 - Fair Dealing Outcome Four • Poor Practice 4.2 (Misleading Return Headline)',
+                'page'      => 28,
+                'clause'    => 'Supervisory expectations: A financial institution should not present information in a manner that may mislead or confuse customers. Potential returns should be presented in a form which is commonly understood. Information on potential returns should also be accompanied by disclosure on potential risks associated with achieving this return.'
+            ],
+            'MAS-RULE-06' => [
+                'doc_id'    => 'MAS-FSG-G04',
+                'doc_title' => 'Guidelines on Fair Dealing - Board and Senior Management Responsibilities for Delivering Fair Dealing Outcomes to Customers (FSG-G04)',
+                'section'   => 'Section 4 - Fair Dealing Outcome Four • Section 4.2, Paragraph 4.2.1',
+                'page'      => 27,
+                'clause'    => '4.2.1 A financial institution should accurately state what customers can expect of the products and services provided. Disclosures to customers should be: (a) readily accessible; (b) written in plain language that avoids the use of technical jargon; (c) presented in a balanced format that highlights key features and risks without obscuring important terms and conditions.'
+            ],
+            'MAS-RULE-07' => [
+                'doc_id'    => 'MAS-FSG-G04',
+                'doc_title' => 'Guidelines on Fair Dealing - Board and Senior Management Responsibilities for Delivering Fair Dealing Outcomes to Customers (FSG-G04)',
+                'section'   => 'Section 4 - Fair Dealing Outcome Four • Section 4.3, Paragraph 4.3.2 - Disclosure of Risks, Fees & Penalties',
+                'page'      => 29,
+                'clause'    => '4.3.2 The information that is given to consumers should give a fair and balanced representation of the features and risk-reward characteristics. It should highlight key risks of the financial product, the potential upsides and downsides of the product, all fees and charges, important terms and conditions, rights and obligations of customers, and early withdrawal penalties.'
+            ],
+            'MAS-RULE-08' => [
+                'doc_id'    => 'MAS-FSG-G02',
+                'doc_title' => 'Guidelines on Standards of Conduct for Marketing and Distribution Activities (FSG-G02)',
+                'section'   => 'Section 1 - Board and Senior Management Responsibilities • Paragraph 1.1',
+                'page'      => 6,
+                'clause'    => '1.1 MAS expects the Board and senior management of financial institutions to set the right tone in conducting marketing and distribution activities to customers in a responsible and professional manner.'
+            ],
+        ];
+    }
+
+    /**
      * Unified single-call Gemini Vision audit for Theme Maker-Checker integration.
      * Uses the exact same MAS FSG-03 / FSG-G04 / FSG-G02 / SDIC prompt and Settings as Audit Workspace.
      *
@@ -2674,12 +2738,34 @@ EOT;
         }
 
         if (!empty($local_path) && file_exists($local_path)) {
-            $file_bytes = @file_get_contents($local_path);
             $ext = strtolower(pathinfo($local_path, PATHINFO_EXTENSION));
             if ($ext === 'png') $mime_type = 'image/png';
             elseif ($ext === 'webp') $mime_type = 'image/webp';
             elseif ($ext === 'pdf') $mime_type = 'application/pdf';
             elseif ($ext === 'gif') $mime_type = 'image/gif';
+
+            // Resize large images (> 500 KB) via WP Image Editor so server-side Gemini call finishes in ~2-4s
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && filesize($local_path) > 500 * 1024 && function_exists('wp_get_image_editor')) {
+                $editor = wp_get_image_editor($local_path);
+                if (!is_wp_error($editor)) {
+                    $editor->resize(1280, 1280, false);
+                    $editor->set_quality(82);
+                    $tmp_file = wp_tempnam('bca_opt_');
+                    $saved = $editor->save($tmp_file, 'image/jpeg');
+                    if (!is_wp_error($saved) && !empty($saved['path']) && file_exists($saved['path'])) {
+                        $file_bytes = @file_get_contents($saved['path']);
+                        $mime_type  = 'image/jpeg';
+                        @unlink($saved['path']);
+                    }
+                    if (file_exists($tmp_file)) {
+                        @unlink($tmp_file);
+                    }
+                }
+            }
+
+            if (empty($file_bytes)) {
+                $file_bytes = @file_get_contents($local_path);
+            }
         }
 
         if (empty($file_bytes)) {
