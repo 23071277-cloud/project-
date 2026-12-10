@@ -3055,8 +3055,10 @@ function pcs_transition_version_to_in_review($version_id, $asset_id = 0) {
 
 if (function_exists('has_action') && !has_action('pcs_background_ai_scoring_job') && function_exists('add_action')) {
     add_action('pcs_background_ai_scoring_job', function($version_id, $asset_id) {
-        if (function_exists('pcs_transition_version_to_in_review')) {
-            pcs_transition_version_to_in_review($version_id, $asset_id);
+        // Chạy AI thật ở background (có khóa chống chạy trùng), xong mới chuyển sang in_review.
+        // Trước đây job này chuyển thẳng in_review khi AI chưa chấm -> Checker không bao giờ thấy Scoring.
+        if (function_exists('pcs_run_ai_job_once')) {
+            pcs_run_ai_job_once($version_id, $asset_id);
         }
     }, 10, 2);
 }
@@ -4284,9 +4286,10 @@ function get_campaign_detail_asset_data($campaign_id = 0, $selected_asset_id = 0
                 if ($has_fail) $ai_verdict = 'Fail';
                 elseif ($has_needs_look) $ai_verdict = 'Needs Look';
                 else $ai_verdict = 'Pass';
-            } elseif (function_exists('get_ai_scoring_result_data')) {
+            } elseif ($status !== 'scoring' && function_exists('get_ai_scoring_result_data')) {
                 // Dynamic pre-flight checks from AI scoring engine
-                $ai_data = get_ai_scoring_result_data($current_ver_id, $aid, $campaign_id);
+                // KHÔNG chạy Gemini đồng bộ trong danh sách/dashboard (gây treo trang 20-60s)
+                $ai_data = get_ai_scoring_result_data($current_ver_id, $aid, $campaign_id, false);
                 if (!empty($ai_data['checks'])) {
                     $has_fail = false;
                     $has_needs_look = false;
@@ -7683,29 +7686,11 @@ function get_smart_maker_upload_data($campaign_id = 0, $asset_id = 0, $mode = ''
 
     $return_url = (function_exists('pcs_url') ? pcs_url('detail-asset-maker.php') : 'detail-asset-maker.php') . '?campaign_id=' . $cid;
 
-    $overall_verdict = get_post_meta($vid, '_overall_verdict', true);
-    $overall_score   = get_post_meta($vid, '_overall_score', true);
-    $verdict_summary = get_post_meta($vid, '_verdict_summary', true);
-    $checker_actions_raw = get_post_meta($vid, '_human_checker_actions', true);
-    $checker_actions = !empty($checker_actions_raw) ? json_decode($checker_actions_raw, true) : [];
-
-    if ($overall_score === '' || $overall_score === null) {
-        $overall_score = (int) round(($score_foreign + $score_guideline + $score_mas) / 3);
-    } else {
-        $overall_score = (int) $overall_score;
-    }
-    if (empty($overall_verdict)) {
-        $min_s = min($score_foreign, $score_guideline, $score_mas);
-        $overall_verdict = ($min_s <= 30 || $overall_score <= 50) ? 'FAIL' : (($min_s <= 70 || $overall_score <= 70) ? 'NEEDS_HUMAN_LOOK' : 'PASS');
-    }
-
+    // Trang upload chưa có version/điểm AI nên không tính overall verdict ở đây
+    // (trước đây đoạn này dùng $vid / $score_* chưa định nghĩa -> PHP Warning).
     return [
-        'is_empty'              => false,
-        'overall_verdict'       => $overall_verdict,
-        'overall_score'         => $overall_score,
-        'verdict_summary'       => $verdict_summary,
-        'human_checker_actions' => is_array($checker_actions) ? $checker_actions : [],
-        'current_user'          => $current_user,
+        'is_empty'          => false,
+        'current_user'      => $current_user,
         'user_role'         => $user_role,
         'campaign'          => $campaign_data,
         'assets'            => $assets,
@@ -8087,7 +8072,7 @@ function get_ai_scoring_progress_data($target_version_id = 0, $target_asset_id =
  * 100% CPT Database integration: asset_version, asset, campaign, check_result, wp_users
  */
 if (!function_exists('get_ai_scoring_result_data')) {
-function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0, $target_campaign_id = 0) {
+function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0, $target_campaign_id = 0, $allow_ai_run = true) {
     $current_user = function_exists('get_current_user_profile') ? get_current_user_profile('MAKER') : [];
     $user_role = strtoupper($current_user['role'] ?? 'MAKER');
 
@@ -8307,7 +8292,11 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     if ($force_rescore) {
         $existing_checks = [];
     }
-    if (empty($existing_checks) && !empty($file_url) && function_exists('pcs_run_ai_scoring_for_version')) {
+    // Không chạy AI đồng bộ khi: caller tắt (dashboard/list), version đang được job nền chấm (scoring), hoặc đang bị khóa.
+    $ver_status_now = get_post_meta($vid, '_status', true);
+    $ai_locked_now  = function_exists('pcs_ai_job_is_locked') && pcs_ai_job_is_locked($vid);
+    $can_run_ai_now = $force_rescore || ($allow_ai_run && $ver_status_now !== 'scoring' && !$ai_locked_now);
+    if ($can_run_ai_now && empty($existing_checks) && !empty($file_url) && function_exists('pcs_run_ai_scoring_for_version')) {
         $run_res = pcs_run_ai_scoring_for_version($vid);
         if (is_array($run_res) && empty($run_res['error'])) {
             foreach ($run_res as $crit => $r_item) {
@@ -8985,6 +8974,73 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
         }
 
         return $results;
+    }
+}
+
+/**
+ * --------------------------------------------------------------------------
+ * 25b. Single-run guard cho job chấm AI (tránh chạy Gemini trùng nhiều lần)
+ * --------------------------------------------------------------------------
+ * Trước đây 1 lần upload kích hoạt tới 3-4 lần gọi Gemini song song (Action Scheduler,
+ * loopback wp_remote_post, fetch từ trang scan, và mỗi lần mở dashboard) -> nghẽn PHP worker.
+ * Khóa dùng add_option() (option_name là UNIQUE trong DB nên atomic).
+ */
+if (!function_exists('pcs_ai_job_lock_key')) {
+    function pcs_ai_job_lock_key($version_id) {
+        return 'pcs_ai_lock_' . (int) $version_id;
+    }
+}
+if (!function_exists('pcs_ai_job_is_locked')) {
+    function pcs_ai_job_is_locked($version_id) {
+        $ts = (int) get_option(pcs_ai_job_lock_key($version_id), 0);
+        return $ts > 0 && (time() - $ts) < 300; // lock quá 5 phút coi như chết
+    }
+}
+if (!function_exists('pcs_run_ai_job_once')) {
+    /**
+     * @return string 'done' | 'running' | 'error'
+     */
+    function pcs_run_ai_job_once($version_id, $asset_id = 0) {
+        $version_id = (int) $version_id;
+        $asset_id   = (int) $asset_id;
+        if ($version_id <= 0) return 'error';
+
+        // Đã chấm xong rồi thì chỉ cần đảm bảo trạng thái in_review
+        if ((int) get_post_meta($version_id, '_ai_completed', true) === 1) {
+            if (function_exists('pcs_transition_version_to_in_review')) {
+                pcs_transition_version_to_in_review($version_id, $asset_id);
+            }
+            return 'done';
+        }
+
+        $key = pcs_ai_job_lock_key($version_id);
+        if (!add_option($key, time(), '', 'no')) {
+            if (pcs_ai_job_is_locked($version_id)) {
+                return 'running'; // một tiến trình khác đang chấm
+            }
+            // lock cũ đã chết -> chiếm lại
+            delete_option($key);
+            if (!add_option($key, time(), '', 'no')) return 'running';
+        }
+
+        if (function_exists('ignore_user_abort')) @ignore_user_abort(true);
+        if (function_exists('set_time_limit')) @set_time_limit(300);
+
+        try {
+            $res = function_exists('pcs_run_ai_scoring_for_version') ? pcs_run_ai_scoring_for_version($version_id) : [];
+            if (is_array($res) && !empty($res['error'])) {
+                return 'error';
+            }
+            update_post_meta($version_id, '_ai_completed', 1);
+            if (function_exists('pcs_transition_version_to_in_review')) {
+                pcs_transition_version_to_in_review($version_id, $asset_id);
+            } else {
+                update_post_meta($version_id, '_status', 'in_review');
+            }
+            return 'done';
+        } finally {
+            delete_option($key);
+        }
     }
 }
 

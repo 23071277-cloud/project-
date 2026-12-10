@@ -75,23 +75,49 @@ if ((isset($_GET['action']) && $_GET['action'] === 'run_real_ai') ||
     $vId = (int)($_REQUEST['version_id'] ?? $targetVersionId);
     $aId = (int)($_REQUEST['asset_id'] ?? $targetAssetId);
     $results = [];
+    $jobState = 'error';
     if ($vId > 0) {
-        if (function_exists('pcs_run_ai_scoring_for_version')) {
-            $results = pcs_run_ai_scoring_for_version($vId);
-        }
-        update_post_meta($vId, '_ai_completed', 1);
-        if (function_exists('pcs_transition_version_to_in_review')) {
-            pcs_transition_version_to_in_review($vId, $aId);
+        if (function_exists('pcs_run_ai_job_once')) {
+            // Có khóa: nếu job nền đang chấm thì trả về 'running' ngay, không gọi Gemini lần 2
+            $jobState = pcs_run_ai_job_once($vId, $aId);
         } else {
-            update_post_meta($vId, '_status', 'in_review');
-            if (function_exists('pcs_server_meta')) {
-                pcs_server_meta($vId, '_status', 'in_review');
+            if (function_exists('pcs_run_ai_scoring_for_version')) {
+                $results = pcs_run_ai_scoring_for_version($vId);
             }
+            update_post_meta($vId, '_ai_completed', 1);
+            if (function_exists('pcs_transition_version_to_in_review')) {
+                pcs_transition_version_to_in_review($vId, $aId);
+            } else {
+                update_post_meta($vId, '_status', 'in_review');
+                if (function_exists('pcs_server_meta')) {
+                    pcs_server_meta($vId, '_status', 'in_review');
+                }
+            }
+            $jobState = 'done';
         }
     }
     while (ob_get_level()) ob_end_clean();
     header('Content-Type: application/json');
-    echo json_encode(['success' => true, 'status' => 'in_review', 'results' => $results]);
+    echo json_encode([
+        'success' => $jobState !== 'error',
+        'status'  => $jobState === 'done' ? 'in_review' : ($jobState === 'running' ? 'scoring' : 'error'),
+        'results' => $results
+    ]);
+    exit;
+}
+
+// Endpoint nhẹ để trang scan polling trạng thái (không gọi AI, không render trang)
+if (isset($_GET['action']) && $_GET['action'] === 'ai_status') {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
+    }
+    $vId = (int)($_GET['version_id'] ?? $targetVersionId);
+    $st  = $vId > 0 ? (get_post_meta($vId, '_status', true) ?: 'draft') : 'draft';
+    $done = $vId > 0 && ((int) get_post_meta($vId, '_ai_completed', true) === 1 || $st !== 'scoring');
+    while (ob_get_level()) ob_end_clean();
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    echo json_encode(['success' => true, 'status' => $st, 'done' => $done]);
     exit;
 }
 
@@ -2186,19 +2212,47 @@ $fileUrl      = $version['file_url'] ?? '';
             }
         }
 
-        // Fire real AI evaluation immediately via AJAX
-        const runAiUrl = window.location.href + (window.location.href.indexOf('?') !== -1 ? '&' : '?') + 'action=run_real_ai&version_id=<?= (int)$versionId ?>&asset_id=<?= (int)$assetId ?>';
+        // Kích hoạt AI (server có khóa nên chỉ 1 tiến trình thực sự gọi Gemini),
+        // sau đó polling nhẹ mỗi 3s thay vì giữ 1 request dài -> user có thể rời trang bất kỳ lúc nào.
+        const baseUrl = window.location.href.split('#')[0];
+        const qsSep = baseUrl.indexOf('?') !== -1 ? '&' : '?';
+        const runAiUrl = baseUrl + qsSep + 'action=run_real_ai&version_id=<?= (int)$versionId ?>&asset_id=<?= (int)$assetId ?>';
+        const statusUrl = baseUrl + qsSep + 'action=ai_status&version_id=<?= (int)$versionId ?>';
+        let pollTimer = null;
+        let pollCount = 0;
+
+        function stopPolling() {
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        }
+
         fetch(runAiUrl, { method: 'POST' })
             .then(function(res) { return res.json(); })
             .then(function(data) {
-                handleAiFinished(data);
+                if (data && data.status === 'in_review') {
+                    stopPolling();
+                    handleAiFinished(data);
+                }
             })
-            .catch(function(err) {
-                // If network drops, trigger completion fallback
-                fetch(window.location.href + (window.location.href.indexOf('?') !== -1 ? '&' : '?') + 'action=complete_scoring&version_id=<?= (int)$versionId ?>&asset_id=<?= (int)$assetId ?>', { method: 'POST' })
-                    .then(function() { handleAiFinished({ success: true }); })
-                    .catch(function() { handleAiFinished({ success: true }); });
-            });
+            .catch(function() { /* bỏ qua: polling sẽ xác nhận trạng thái */ });
+
+        pollTimer = setInterval(function() {
+            if (aiCompleted) { stopPolling(); return; }
+            pollCount++;
+            fetch(statusUrl + '&_=' + Date.now(), { cache: 'no-store' })
+                .then(function(res) { return res.json(); })
+                .then(function(data) {
+                    if (data && data.done) {
+                        stopPolling();
+                        handleAiFinished(data);
+                    }
+                })
+                .catch(function() {});
+            // Hết ~3 phút vẫn chưa xong: dừng polling, giữ trạng thái Scoring cho job nền xử lý tiếp
+            if (pollCount > 60) stopPolling();
+        }, 3000);
+
+        // Rời trang thì dừng polling ngay (AI vẫn chạy tiếp ở server)
+        window.addEventListener('pagehide', stopPolling);
 
         // ESC to close modal
         window.addEventListener('keydown', function(e) {
