@@ -3268,6 +3268,12 @@ function handle_upload_asset_version($campaign_name_or_id, $asset_name_or_id, $u
                 ]);
             }
             if (function_exists('wp_remote_post')) {
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    @session_write_close();
+                }
+                $bg_cookies = !empty($_COOKIE) ? $_COOKIE : [];
+                unset($bg_cookies['PHPSESSID']);
+
                 $bg_endpoint = function_exists('pcs_url') ? pcs_url('ai-scoring-progress.php') : 'ai-scoring-progress.php';
                 $sep = (strpos($bg_endpoint, '?') !== false) ? '&' : '?';
                 $bg_url = $bg_endpoint . $sep . 'action=run_real_ai&version_id=' . (int)$version_id . '&asset_id=' . (int)$asset_id;
@@ -3275,7 +3281,7 @@ function handle_upload_asset_version($campaign_name_or_id, $asset_name_or_id, $u
                     'timeout'   => 0.01,
                     'blocking'  => false,
                     'sslverify' => false,
-                    'cookies'   => !empty($_COOKIE) ? $_COOKIE : []
+                    'cookies'   => $bg_cookies
                 ]);
             }
         }
