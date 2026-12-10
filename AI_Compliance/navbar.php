@@ -1765,6 +1765,7 @@ window.addEventListener('click', function(e) {
 
     function checkSyncState(forceUpdate) {
         if (isChecking) return;
+        if (!forceUpdate && document.hidden) return; // Tab ẩn không gọi server để tiết kiệm PHP worker
         isChecking = true;
 
         var sep = window.location.pathname.indexOf('?') !== -1 ? '&' : '?';
@@ -1810,15 +1811,12 @@ window.addEventListener('click', function(e) {
         }
     });
 
-    // 3. Heartbeat ngầm định kỳ mỗi 8 giây (Realtime cross-role sync without reload, tiết kiệm tài nguyên server)
+    // 3. Heartbeat ngầm định kỳ mỗi 15 giây (chỉ chạy khi tab đang mở, tránh nghẽn PHP worker trên Pantheon)
     setInterval(function() {
-        checkSyncState(false);
-    }, 8000);
-
-    // Initial check shortly after page load
-    setTimeout(function() {
-        checkSyncState(false);
-    }, 800);
+        if (!document.hidden) {
+            checkSyncState(false);
+        }
+    }, 15000);
 
     // 4. Tự động làm mờ và ẩn thông báo thành công / cảnh báo sau 10 giây (Auto-dismiss alert toast)
     function autoDismissAlertToasts() {

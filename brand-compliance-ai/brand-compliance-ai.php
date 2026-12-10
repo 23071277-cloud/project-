@@ -2445,6 +2445,9 @@ class BrandComplianceAIAuditor {
     }
 
     public function ajax_audit_asset() {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         if (ob_get_length()) {
             ob_clean();
         }
@@ -2496,26 +2499,32 @@ class BrandComplianceAIAuditor {
                 ]
             ];
 
-            // Multi-model server-side failover prioritizing configured model
+            // Multi-model server-side failover prioritizing configured model (capped to avoid worker starvation)
             $primary_model = !empty($model) ? $model : BCA_DEFAULT_MODEL;
-            $candidate_models = array_values(array_unique(array_filter([
+            $candidate_models = array_slice(array_values(array_unique(array_filter([
                 $primary_model,
                 'gemini-3.5-flash-lite',
                 'gemini-flash-lite-latest',
                 'gemini-3.1-flash-lite-preview',
                 'gemini-3-flash-preview'
-            ])));
+            ]))), 0, 3);
 
             $status_code = 0;
             $body = '';
             $last_error = '';
+            $deadline = microtime(true) + 28;
 
             foreach ($candidate_models as $try_model) {
+                $remaining = (int) floor($deadline - microtime(true));
+                if ($remaining < 5) {
+                    $last_error = $last_error ?: 'AI audit request exceeded safe worker time budget.';
+                    break;
+                }
                 $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
                 $response = wp_remote_post($endpoint, [
                     'headers'   => ['Content-Type' => 'application/json'],
                     'body'      => wp_json_encode($payload),
-                    'timeout'   => 25,
+                    'timeout'   => min(18, $remaining),
                     'sslverify' => true
                 ]);
 
@@ -2534,6 +2543,9 @@ class BrandComplianceAIAuditor {
                     wp_send_json_error(['message' => 'Google Gemini API Key invalid or unauthorized (' . $status_code . ').']);
                 }
                 $last_error = 'HTTP ' . $status_code . ' (' . $try_model . '): ' . substr($body, 0, 200);
+                if ($status_code === 429) {
+                    break;
+                }
             }
 
             if ($status_code !== 200) {
@@ -2804,21 +2816,33 @@ EOT;
         ];
 
         $model = trim((string) get_option('bca_model_name', BCA_DEFAULT_MODEL));
-        $candidate_models = array_values(array_unique(array_filter([
+        $candidate_models = array_slice(array_values(array_unique(array_filter([
             $model ?: BCA_DEFAULT_MODEL,
             'gemini-3.5-flash-lite',
             'gemini-flash-lite-latest'
-        ])));
+        ]))), 0, 2);
 
+        $deadline = microtime(true) + 22;
         foreach ($candidate_models as $try_model) {
+            $remaining = (int) floor($deadline - microtime(true));
+            if ($remaining < 5) {
+                break;
+            }
             $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
             $response = wp_remote_post($endpoint, [
                 'headers'   => ['Content-Type' => 'application/json'],
                 'body'      => wp_json_encode($payload),
-                'timeout'   => 30,
+                'timeout'   => min(15, $remaining),
                 'sslverify' => true
             ]);
-            if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
+            if (is_wp_error($response)) {
+                continue;
+            }
+            $code = wp_remote_retrieve_response_code($response);
+            if ($code === 401 || $code === 403 || $code === 429) {
+                break; // Key lỗi hoặc hết quota -> thoát ngay, không treo worker thử tiếp
+            }
+            if ($code !== 200) {
                 continue;
             }
             $data = json_decode(wp_remote_retrieve_body($response), true);

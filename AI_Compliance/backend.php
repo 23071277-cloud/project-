@@ -49,6 +49,7 @@ if (!empty($_REQUEST['notif_read'])) {
 // Realtime Notification AJAX Handlers
 if (!function_exists('pcs_ajax_mark_notif_read_handler')) {
     function pcs_ajax_mark_notif_read_handler() {
+        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
         if (ob_get_length()) ob_clean();
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-cache, no-store, must-revalidate');
@@ -66,6 +67,7 @@ if (!function_exists('pcs_ajax_mark_notif_read_handler')) {
 
 if (!function_exists('pcs_ajax_mark_all_notifs_read_handler')) {
     function pcs_ajax_mark_all_notifs_read_handler() {
+        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
         if (ob_get_length()) ob_clean();
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-cache, no-store, must-revalidate');
@@ -81,6 +83,7 @@ if (!function_exists('pcs_ajax_mark_all_notifs_read_handler')) {
 
 if (!function_exists('pcs_ajax_save_evidence_marker_handler')) {
     function pcs_ajax_save_evidence_marker_handler() {
+        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
         $vid = isset($_REQUEST['version_id']) ? (int)$_REQUEST['version_id'] : 0;
         $crit = isset($_REQUEST['criterion']) ? sanitize_text_field($_REQUEST['criterion']) : '';
         $top = isset($_REQUEST['marker_top']) ? sanitize_text_field($_REQUEST['marker_top']) : '';
@@ -1540,9 +1543,15 @@ function authenticate_user($email_or_user, $password = '') {
             setcookie('pcs_remember_user', (string) $wp_user->ID, time() + (86400 * 30), '/');
         }
 
+        if (session_status() !== PHP_SESSION_ACTIVE && !headers_sent()) {
+            @session_start();
+        }
         $_SESSION['pcs_user_id'] = $wp_user->ID;
         $profile = pcs_format_wp_user($wp_user);
         $_SESSION['logged_in_user'] = $profile;
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         return $profile;
     }
 
@@ -3055,10 +3064,17 @@ function pcs_transition_version_to_in_review($version_id, $asset_id = 0) {
 
 if (function_exists('has_action') && !has_action('pcs_background_ai_scoring_job') && function_exists('add_action')) {
     add_action('pcs_background_ai_scoring_job', function($version_id, $asset_id) {
-        // Chạy AI thật ở background (có khóa chống chạy trùng), xong mới chuyển sang in_review.
-        // Trước đây job này chuyển thẳng in_review khi AI chưa chấm -> Checker không bao giờ thấy Scoring.
+        // Chạy AI thật ở background (có khóa chống chạy trùng + giới hạn toàn cục tối đa 1 worker AI), xong mới chuyển sang in_review.
         if (function_exists('pcs_run_ai_job_once')) {
-            pcs_run_ai_job_once($version_id, $asset_id);
+            $state = pcs_run_ai_job_once($version_id, $asset_id);
+            if ($state === 'busy' && function_exists('as_schedule_single_action')) {
+                if (!function_exists('as_next_scheduled_action') || !as_next_scheduled_action('pcs_background_ai_scoring_job', ['version_id' => (int)$version_id, 'asset_id' => (int)$asset_id])) {
+                    as_schedule_single_action(time() + 12, 'pcs_background_ai_scoring_job', [
+                        'version_id' => (int)$version_id,
+                        'asset_id'   => (int)$asset_id
+                    ]);
+                }
+            }
         }
     }, 10, 2);
 }
@@ -3260,19 +3276,18 @@ function handle_upload_asset_version($campaign_name_or_id, $asset_name_or_id, $u
             pcs_bump_sync_version();
         }
 
-        // Đẩy task vào Action Scheduler và kích hoạt chạy ngầm phi đồng bộ (Non-blocking)
-        // Tuyệt đối KHÔNG gọi synchronous để tránh làm treo request gây lỗi 504 Gateway Time-out!
+        // Đẩy ĐÚNG 1 task nền phi đồng bộ (ưu tiên Action Scheduler, chỉ fallback wp_remote_post khi không có AS).
+        // Tuyệt đối KHÔNG bắn cả 2 luồng cùng lúc để tránh chiếm nhiều PHP-FPM worker trên Pantheon!
         if ($version_id > 0) {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                @session_write_close();
+            }
             if (function_exists('as_enqueue_async_action')) {
                 as_enqueue_async_action('pcs_background_ai_scoring_job', [
                     'version_id' => $version_id,
                     'asset_id'   => $asset_id
                 ]);
-            }
-            if (function_exists('wp_remote_post')) {
-                if (session_status() === PHP_SESSION_ACTIVE) {
-                    @session_write_close();
-                }
+            } elseif (function_exists('wp_remote_post')) {
                 $bg_cookies = !empty($_COOKIE) ? $_COOKIE : [];
                 unset($bg_cookies['PHPSESSID']);
 
@@ -8716,8 +8731,8 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
  * 25. Standalone AI Scoring Execution for Asset Version (CPT check_result)
  * --------------------------------------------------------------------------
  */
-if (!function_exists('pcs_run_ai_scoring_for_version')) {
-    function pcs_run_ai_scoring_for_version($version_id) {
+if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
+    function pcs_run_ai_scoring_for_version_unified($version_id) {
         $version_id = intval($version_id);
         if (!$version_id) {
             return ['error' => 'Invalid version ID'];
@@ -8752,8 +8767,10 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
         $results  = [];
 
         // Prefer unified single-call BrandComplianceAIAuditor (exact same MAS FSG-03/G04/G02 prompt as Audit Workspace)
+        $unified_attempted = false;
         $unified_report = null;
         if (class_exists('BrandComplianceAIAuditor') && method_exists('BrandComplianceAIAuditor', 'audit_file_url_unified')) {
+            $unified_attempted = true;
             $unified_res = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified($file_url);
             if (is_array($unified_res) && isset($unified_res['check_01_foreign_logos'])) {
                 $c1 = $unified_res['check_01_foreign_logos'] ?? [];
@@ -8848,9 +8865,15 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
             }
         }
 
+        $budget_deadline = microtime(true) + 20;
         foreach ($criteria as $criterion) {
             if (is_array($unified_report) && isset($unified_report[$criterion])) {
                 $data = $unified_report[$criterion];
+            } elseif ($unified_attempted || microtime(true) >= $budget_deadline) {
+                // Đã gọi Gemini hợp nhất nhưng fail/timeout -> fallback heuristic nội bộ (<50ms),
+                // KHÔNG gọi tiếp 3 lần Gemini tuần tự gây treo worker PHP-FPM!
+                $raw_response = function_exists('pcs_run_heuristic_mock_engine') ? pcs_run_heuristic_mock_engine($file_url, $criterion) : '';
+                $data = json_decode($raw_response, true);
             } else {
                 $raw_response = function_exists('pcs_call_gemini_api') ? pcs_call_gemini_api($file_url, $criterion) : '';
                 $data = json_decode($raw_response, true);
@@ -8976,31 +8999,53 @@ if (!function_exists('pcs_run_ai_scoring_for_version')) {
         return $results;
     }
 }
+if (!function_exists('pcs_run_ai_scoring_for_version')) {
+    function pcs_run_ai_scoring_for_version($version_id) {
+        return pcs_run_ai_scoring_for_version_unified($version_id);
+    }
+}
 
 /**
  * --------------------------------------------------------------------------
- * 25b. Single-run guard cho job chấm AI (tránh chạy Gemini trùng nhiều lần)
+ * 25b. Single-run + Global Concurrency Guard cho job chấm AI
  * --------------------------------------------------------------------------
- * Trước đây 1 lần upload kích hoạt tới 3-4 lần gọi Gemini song song (Action Scheduler,
- * loopback wp_remote_post, fetch từ trang scan, và mỗi lần mở dashboard) -> nghẽn PHP worker.
- * Khóa dùng add_option() (option_name là UNIQUE trong DB nên atomic).
+ * Đảm bảo:
+ * 1) Mỗi version chỉ được chấm đúng 1 lần (per-version atomic lock, TTL 90s).
+ * 2) Toàn hệ thống chỉ cho phép TỐI ĐA 1 PHP worker gọi Gemini tại cùng 1 thời điểm
+ *    (global atomic lock, TTL 60s) -> không bao giờ cạn PHP-FPM workers trên Pantheon!
+ * 3) Giới hạn thực thi 45s (dưới mức timeout 59s của Pantheon) -> không bao giờ tạo zombie worker.
  */
 if (!function_exists('pcs_ai_job_lock_key')) {
     function pcs_ai_job_lock_key($version_id) {
         return 'pcs_ai_lock_' . (int) $version_id;
     }
 }
+if (!function_exists('pcs_ai_global_lock_key')) {
+    function pcs_ai_global_lock_key() {
+        return 'pcs_ai_global_lock';
+    }
+}
 if (!function_exists('pcs_ai_job_is_locked')) {
     function pcs_ai_job_is_locked($version_id) {
         $ts = (int) get_option(pcs_ai_job_lock_key($version_id), 0);
-        return $ts > 0 && (time() - $ts) < 300; // lock quá 5 phút coi như chết
+        return $ts > 0 && (time() - $ts) < 90; // lock quá 90 giây coi như đã hết hạn
+    }
+}
+if (!function_exists('pcs_ai_global_is_locked')) {
+    function pcs_ai_global_is_locked() {
+        $ts = (int) get_option(pcs_ai_global_lock_key(), 0);
+        return $ts > 0 && (time() - $ts) < 60; // lock toàn cục quá 60 giây tự giải phóng
     }
 }
 if (!function_exists('pcs_run_ai_job_once')) {
     /**
-     * @return string 'done' | 'running' | 'error'
+     * @return string 'done' | 'running' | 'busy' | 'error'
      */
     function pcs_run_ai_job_once($version_id, $asset_id = 0) {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+
         $version_id = (int) $version_id;
         $asset_id   = (int) $asset_id;
         if ($version_id <= 0) return 'error';
@@ -9013,21 +9058,36 @@ if (!function_exists('pcs_run_ai_job_once')) {
             return 'done';
         }
 
+        // 1. Per-version lock (chống chạy trùng cho cùng 1 version)
         $key = pcs_ai_job_lock_key($version_id);
         if (!add_option($key, time(), '', 'no')) {
             if (pcs_ai_job_is_locked($version_id)) {
-                return 'running'; // một tiến trình khác đang chấm
+                return 'running'; // một tiến trình khác đang chấm đúng version này
             }
-            // lock cũ đã chết -> chiếm lại
             delete_option($key);
             if (!add_option($key, time(), '', 'no')) return 'running';
         }
 
-        if (function_exists('ignore_user_abort')) @ignore_user_abort(true);
-        if (function_exists('set_time_limit')) @set_time_limit(300);
+        // 2. Global concurrency lock (tối đa 1 PHP worker chạy AI cùng lúc trên toàn site)
+        $gkey = pcs_ai_global_lock_key();
+        if (!add_option($gkey, time(), '', 'no')) {
+            if (pcs_ai_global_is_locked()) {
+                delete_option($key);
+                return 'busy'; // worker AI duy nhất đang chấm version khác -> trả về ngay <5ms để nhả PHP worker!
+            }
+            delete_option($gkey);
+            if (!add_option($gkey, time(), '', 'no')) {
+                delete_option($key);
+                return 'busy';
+            }
+        }
+
+        if (function_exists('set_time_limit')) @set_time_limit(45);
 
         try {
-            $res = function_exists('pcs_run_ai_scoring_for_version') ? pcs_run_ai_scoring_for_version($version_id) : [];
+            $res = function_exists('pcs_run_ai_scoring_for_version_unified')
+                ? pcs_run_ai_scoring_for_version_unified($version_id)
+                : (function_exists('pcs_run_ai_scoring_for_version') ? pcs_run_ai_scoring_for_version($version_id) : []);
             if (is_array($res) && !empty($res['error'])) {
                 return 'error';
             }
@@ -9040,6 +9100,7 @@ if (!function_exists('pcs_run_ai_job_once')) {
             return 'done';
         } finally {
             delete_option($key);
+            delete_option($gkey);
         }
     }
 }
@@ -9063,6 +9124,9 @@ if (!function_exists('get_ai_scoring_screen_data')) {
  */
 if (!function_exists('pcs_handle_sync_heartbeat')) {
     function pcs_handle_sync_heartbeat() {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         while (ob_get_level()) {
             ob_end_clean();
         }

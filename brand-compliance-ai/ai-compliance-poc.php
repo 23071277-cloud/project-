@@ -152,11 +152,11 @@ You must output strictly valid JSON matching this schema:
     if (empty($configured_model)) {
         $configured_model = 'gemini-3.5-flash-lite';
     }
-    $candidate_models = array_values(array_unique([
+    $candidate_models = array_slice(array_values(array_unique([
         $configured_model,
         'gemini-3.5-flash-lite',
         'gemini-flash-lite-latest',
-    ]));
+    ])), 0, 2);
 
     $payload_parts = [
         [ 'text' => "Audit criterion: {$criterion}. Prompt version: {$prompt_version}. Please inspect the attached marketing creative carefully and score strictly based on actual visual/textual content." ]
@@ -193,16 +193,25 @@ You must output strictly valid JSON matching this schema:
         ]
     ];
 
-    $api_res = null;
+    $api_res  = null;
+    $deadline = microtime( true ) + 16;
     foreach ($candidate_models as $try_model) {
+        $remaining = (int) floor( $deadline - microtime( true ) );
+        if ( $remaining < 4 ) {
+            break;
+        }
         $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
         $api_res = wp_remote_post( $endpoint, [
             'headers'   => [ 'Content-Type' => 'application/json' ],
             'body'      => wp_json_encode( $request_body ),
-            'timeout'   => 25,
+            'timeout'   => min( 12, $remaining ),
             'sslverify' => true,
         ] );
-        if ( ! is_wp_error( $api_res ) && wp_remote_retrieve_response_code( $api_res ) === 200 ) {
+        if ( is_wp_error( $api_res ) ) {
+            continue;
+        }
+        $code = wp_remote_retrieve_response_code( $api_res );
+        if ( $code === 200 || $code === 401 || $code === 403 || $code === 429 ) {
             break;
         }
     }

@@ -104,16 +104,42 @@ foreach ($backend_paths as $bpath) {
     }
 }
 
-// 3. Khởi tạo PHP Session an toàn và không gây nghẽn (Non-blocking Session)
+// 3. Khởi tạo PHP Session an toàn, KHÔNG BAO GIỜ gây session file deadlock trên Pantheon
 add_action('init', 'ai_compliance_init_session', 1);
 function ai_compliance_init_session() {
-    if (!session_id() && !headers_sent()) {
+    if (headers_sent() || session_status() === PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    // Tuyệt đối không mở PHP session trên cron, REST API, hoặc các endpoint AJAX/polling/AI
+    if ((defined('DOING_CRON') && DOING_CRON) || (defined('REST_REQUEST') && REST_REQUEST)) {
+        return;
+    }
+    $req_action = (string) ($_REQUEST['action'] ?? '');
+    $no_session_actions = [
+        'run_real_ai', 'ai_status', 'complete_scoring',
+        'pcs_sync_heartbeat', 'pcs_mark_notif_read', 'pcs_mark_all_notifs_read', 'pcs_save_evidence_marker',
+        'bca_audit_asset', 'bca_get_mas_pdf', 'as_async_request_queue_runner', 'heartbeat'
+    ];
+    if ($req_action !== '' && in_array($req_action, $no_session_actions, true)) {
+        return;
+    }
+
+    $is_login_or_logout = (
+        !empty($_POST['login_submit']) ||
+        (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['email'])) ||
+        !empty($_GET['logout']) ||
+        in_array($req_action, ['logout', 'signout', 'switch_account'], true)
+    );
+
+    if ($is_login_or_logout) {
         @session_start();
-        // Nhả lock session file ngay lập tức cho các request không ghi session (như GET, heartbeat, polling)
-        // để tuyệt đối không làm nghẽn (deadlock) các tiến trình PHP-FPM song song của người dùng
-        if (empty($_POST['login_submit']) && empty($_POST['action']) && empty($_GET['logout'])) {
-            @session_write_close();
-        }
+        return;
+    }
+
+    // Chỉ đọc session ở chế độ read_and_close nếu client đã có PHPSESSID (không khóa file, không phá CDN cache trang công khai)
+    if (!empty($_COOKIE[session_name()])) {
+        @session_start(['read_and_close' => true]);
     }
 }
 

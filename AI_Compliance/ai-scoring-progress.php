@@ -67,10 +67,11 @@ $targetCampaignId = (int) ($_GET['campaign_id'] ?? 0);
 // Endpoint chạy AI thực tế và lưu kết quả vào database (CPT check_result)
 if ((isset($_GET['action']) && $_GET['action'] === 'run_real_ai') || 
     (isset($_POST['action']) && $_POST['action'] === 'run_real_ai')) {
-    ignore_user_abort(true);
-    set_time_limit(300);
     if (session_status() === PHP_SESSION_ACTIVE) {
         @session_write_close();
+    }
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(45);
     }
     $vId = (int)($_REQUEST['version_id'] ?? $targetVersionId);
     $aId = (int)($_REQUEST['asset_id'] ?? $targetAssetId);
@@ -78,7 +79,7 @@ if ((isset($_GET['action']) && $_GET['action'] === 'run_real_ai') ||
     $jobState = 'error';
     if ($vId > 0) {
         if (function_exists('pcs_run_ai_job_once')) {
-            // Có khóa: nếu job nền đang chấm thì trả về 'running' ngay, không gọi Gemini lần 2
+            // Có khóa per-version + khóa toàn cục (tối đa 1 worker AI chạy cùng lúc)
             $jobState = pcs_run_ai_job_once($vId, $aId);
         } else {
             if (function_exists('pcs_run_ai_scoring_for_version')) {
@@ -98,9 +99,11 @@ if ((isset($_GET['action']) && $_GET['action'] === 'run_real_ai') ||
     }
     while (ob_get_level()) ob_end_clean();
     header('Content-Type: application/json');
+    header('Cache-Control: no-store');
     echo json_encode([
         'success' => $jobState !== 'error',
-        'status'  => $jobState === 'done' ? 'in_review' : ($jobState === 'running' ? 'scoring' : 'error'),
+        'status'  => $jobState === 'done' ? 'in_review' : (($jobState === 'running' || $jobState === 'busy') ? 'scoring' : 'error'),
+        'busy'    => $jobState === 'busy',
         'results' => $results
     ]);
     exit;
@@ -2212,44 +2215,67 @@ $fileUrl      = $version['file_url'] ?? '';
             }
         }
 
-        // Kích hoạt AI (server có khóa nên chỉ 1 tiến trình thực sự gọi Gemini),
-        // sau đó polling nhẹ mỗi 3s thay vì giữ 1 request dài -> user có thể rời trang bất kỳ lúc nào.
+        // Kích hoạt AI (server có khóa per-version + global lock nên chỉ tối đa 1 worker gọi Gemini),
+        // sau đó polling nhẹ mỗi 4s (có khóa chống chồng request và tự dừng khi ẩn tab).
         const baseUrl = window.location.href.split('#')[0];
         const qsSep = baseUrl.indexOf('?') !== -1 ? '&' : '?';
         const runAiUrl = baseUrl + qsSep + 'action=run_real_ai&version_id=<?= (int)$versionId ?>&asset_id=<?= (int)$assetId ?>';
         const statusUrl = baseUrl + qsSep + 'action=ai_status&version_id=<?= (int)$versionId ?>';
         let pollTimer = null;
         let pollCount = 0;
+        let isPolling = false;
+        let isTriggeringAi = false;
+        let needsRetryTrigger = false;
+        let retryCount = 0;
 
         function stopPolling() {
             if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
         }
 
-        fetch(runAiUrl, { method: 'POST' })
-            .then(function(res) { return res.json(); })
-            .then(function(data) {
-                if (data && data.status === 'in_review') {
-                    stopPolling();
-                    handleAiFinished(data);
-                }
-            })
-            .catch(function() { /* bỏ qua: polling sẽ xác nhận trạng thái */ });
+        function triggerAiRun() {
+            if (aiCompleted || isTriggeringAi) return;
+            isTriggeringAi = true;
+            needsRetryTrigger = false;
+            fetch(runAiUrl, { method: 'POST', cache: 'no-store' })
+                .then(function(res) { return res.json(); })
+                .then(function(data) {
+                    if (data && data.status === 'in_review') {
+                        stopPolling();
+                        handleAiFinished(data);
+                    } else if (data && data.busy && retryCount < 4) {
+                        needsRetryTrigger = true;
+                        retryCount++;
+                    }
+                })
+                .catch(function() { /* bỏ qua: polling sẽ xác nhận trạng thái */ })
+                .finally(function() {
+                    isTriggeringAi = false;
+                });
+        }
+
+        triggerAiRun();
 
         pollTimer = setInterval(function() {
             if (aiCompleted) { stopPolling(); return; }
+            if (document.hidden || isPolling) return;
             pollCount++;
+            if (pollCount > 45) { stopPolling(); return; }
+            isPolling = true;
             fetch(statusUrl + '&_=' + Date.now(), { cache: 'no-store' })
                 .then(function(res) { return res.json(); })
                 .then(function(data) {
                     if (data && data.done) {
                         stopPolling();
                         handleAiFinished(data);
+                    } else if (needsRetryTrigger && !isTriggeringAi && pollCount % 2 === 0) {
+                        triggerAiRun();
                     }
                 })
-                .catch(function() {});
-            // Hết ~3 phút vẫn chưa xong: dừng polling, giữ trạng thái Scoring cho job nền xử lý tiếp
-            if (pollCount > 60) stopPolling();
-        }, 3000);
+                .catch(function() {})
+                .finally(function() {
+                    isPolling = false;
+                });
+        }, 4000);
 
         // Rời trang thì dừng polling ngay (AI vẫn chạy tiếp ở server)
         window.addEventListener('pagehide', stopPolling);

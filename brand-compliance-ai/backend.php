@@ -24,6 +24,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 if ( ! function_exists( 'pcs_run_ai_scoring_for_version' ) ) {
     function pcs_run_ai_scoring_for_version( $version_id ) {
+    // Ưu tiên engine hợp nhất 1-call của theme nếu đã nạp (tránh plugin shadow hàm của theme)
+    if ( function_exists( 'pcs_run_ai_scoring_for_version_unified' ) ) {
+        return pcs_run_ai_scoring_for_version_unified( $version_id );
+    }
+
     $version_id = intval( $version_id );
     if ( ! $version_id ) {
         return [ 'error' => 'Invalid version ID' ];
@@ -42,10 +47,79 @@ if ( ! function_exists( 'pcs_run_ai_scoring_for_version' ) ) {
     $criteria = [ 'foreign_logo', 'guideline', 'mas_rule' ];
     $results  = [];
 
+    // Gọi 1 lần duy nhất qua BrandComplianceAIAuditor (tránh 3 vòng gọi API tuần tự gây nghẽn PHP worker)
+    $unified_attempted = false;
+    $unified_report    = null;
+    if ( class_exists( 'BrandComplianceAIAuditor' ) && method_exists( 'BrandComplianceAIAuditor', 'audit_file_url_unified' ) ) {
+        $unified_attempted = true;
+        $unified_res       = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified( $file_url );
+        if ( is_array( $unified_res ) && isset( $unified_res['check_01_foreign_logos'] ) ) {
+            $c1 = $unified_res['check_01_foreign_logos'] ?? [];
+            $c2 = $unified_res['check_02_brand_guidelines'] ?? [];
+            $c3 = $unified_res['check_03_mas_rules'] ?? [];
+            update_post_meta( $version_id, '_overall_verdict', sanitize_text_field( $unified_res['overall_verdict'] ?? '' ) );
+            update_post_meta( $version_id, '_overall_score', intval( $unified_res['overall_score'] ?? 0 ) );
+            update_post_meta( $version_id, '_verdict_summary', sanitize_textarea_field( $unified_res['verdict_summary'] ?? '' ) );
+            update_post_meta( $version_id, '_human_checker_actions', wp_json_encode( $unified_res['human_checker_actions'] ?? [] ) );
+            $unified_report = [
+                'foreign_logo' => [
+                    'score'        => (int) ( $c1['score'] ?? 0 ),
+                    'status'       => $c1['band'] ?? '',
+                    'finding'      => $c1['reason'] ?? '',
+                    'analysis'     => $c1['reason'] ?? '',
+                    'reason'       => $c1['reason'] ?? '',
+                    'source_quote' => $c1['source_quote'] ?? '',
+                    'regulatory_reference' => [
+                        'document'    => 'Standard Bank Brand Governance & Trademark Clearance Manual',
+                        'section'     => 'Section 3.4 - Intellectual Property & Third-Party Marks',
+                        'page_number' => 8,
+                        'page_context'=> ''
+                    ]
+                ],
+                'guideline' => [
+                    'score'        => (int) ( $c2['score'] ?? 0 ),
+                    'status'       => $c2['band'] ?? '',
+                    'finding'      => $c2['reason'] ?? '',
+                    'analysis'     => $c2['reason'] ?? '',
+                    'reason'       => $c2['reason'] ?? '',
+                    'source_quote' => $c2['source_quote'] ?? '',
+                    'regulatory_reference' => [
+                        'document'    => 'Corporate Visual Identity Specification Guidelines',
+                        'section'     => 'Section 2.1 - Core Palette and Visual Exclusion Clearances',
+                        'page_number' => 5,
+                        'page_context'=> ''
+                    ]
+                ],
+                'mas_rule' => [
+                    'score'        => (int) ( $c3['score'] ?? 0 ),
+                    'status'       => $c3['band'] ?? '',
+                    'finding'      => $c3['reason'] ?? '',
+                    'analysis'     => $c3['reason'] ?? '',
+                    'reason'       => $c3['reason'] ?? '',
+                    'source_quote' => $c3['source_quote'] ?? '',
+                    'regulatory_reference' => [
+                        'document'    => 'MAS Guidelines on Digital Advertising & Fair Dealing (FSG-03 / FSG-G04)',
+                        'section'     => 'MAS FSG-03 Safeguard 2',
+                        'page_number' => 10,
+                        'page_context'=> ''
+                    ]
+                ]
+            ];
+        }
+    }
+
+    $budget_deadline = microtime( true ) + 20;
     foreach ( $criteria as $criterion ) {
-        // Gọi AI Engine (Hàm từ ai-compliance-poc.php)
-        $raw_response = pcs_call_gemini_api( $file_url, $criterion );
-        $data = json_decode( $raw_response, true );
+        if ( is_array( $unified_report ) && isset( $unified_report[ $criterion ] ) ) {
+            $data = $unified_report[ $criterion ];
+        } elseif ( $unified_attempted || microtime( true ) >= $budget_deadline ) {
+            // Đã thử gọi Gemini hợp nhất nhưng fail/timeout -> fallback heuristic nội bộ tức thì (<50ms), KHÔNG gọi thêm 3 lần HTTP treo worker
+            $raw_response = function_exists( 'pcs_run_heuristic_mock_engine' ) ? pcs_run_heuristic_mock_engine( $file_url, $criterion ) : '';
+            $data = json_decode( $raw_response, true );
+        } else {
+            $raw_response = function_exists( 'pcs_call_gemini_api' ) ? pcs_call_gemini_api( $file_url, $criterion ) : '';
+            $data = json_decode( $raw_response, true );
+        }
 
         if ( ! is_array( $data ) ) {
             $data = [
