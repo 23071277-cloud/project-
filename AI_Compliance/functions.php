@@ -88,6 +88,25 @@ function ai_compliance_setup_core_system() {
             break;
         }
     }
+
+    // Nạp Compliance AI Assistant (RAG Retrieval + Chat REST API + Floating Widget) nếu plugin chưa nạp
+    $chat_bases = [
+        defined('ABSPATH') ? ABSPATH . 'wp-content/plugins/brand-compliance-ai/includes/' : '',
+        dirname(get_template_directory()) . '/../brand-compliance-ai/includes/',
+        get_template_directory() . '/../brand-compliance-ai/includes/',
+    ];
+    foreach ($chat_bases as $cbase) {
+        if ($cbase && !class_exists('PCS_RAG_Service') && file_exists($cbase . 'class-pcs-rag-service.php')) {
+            require_once $cbase . 'class-pcs-rag-service.php';
+        }
+        if ($cbase && !class_exists('PCS_Compliance_Chat_Assistant') && file_exists($cbase . 'class-pcs-chat-assistant.php')) {
+            require_once $cbase . 'class-pcs-chat-assistant.php';
+            if (class_exists('PCS_Compliance_Chat_Assistant')) {
+                PCS_Compliance_Chat_Assistant::get_instance();
+            }
+            break;
+        }
+    }
 }
 
 // 2. Nạp Backend Integration Engine (Hỗ trợ cả khi file nằm ở thư mục gốc hoặc trong /inc/)

@@ -32,6 +32,12 @@ if (file_exists(BCA_PLUGIN_DIR . 'ai-compliance-poc.php')) {
 if (file_exists(BCA_PLUGIN_DIR . 'backend.php')) {
     require_once BCA_PLUGIN_DIR . 'backend.php';
 }
+if (file_exists(BCA_PLUGIN_DIR . 'includes/class-pcs-rag-service.php')) {
+    require_once BCA_PLUGIN_DIR . 'includes/class-pcs-rag-service.php';
+}
+if (file_exists(BCA_PLUGIN_DIR . 'includes/class-pcs-chat-assistant.php')) {
+    require_once BCA_PLUGIN_DIR . 'includes/class-pcs-chat-assistant.php';
+}
 
 class BrandComplianceAIAuditor {
 
@@ -2872,3 +2878,6 @@ EOT;
 }
 
 BrandComplianceAIAuditor::get_instance();
+if (class_exists('PCS_Compliance_Chat_Assistant')) {
+    PCS_Compliance_Chat_Assistant::get_instance();
+}

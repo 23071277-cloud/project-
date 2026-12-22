@@ -2754,5 +2754,6 @@ if (!function_exists('pcs_render_score_status_icon')) {
             </form>
         </div>
     </div>
+    <?php if (function_exists('wp_footer')) wp_footer(); ?>
 </body>
 </html>
