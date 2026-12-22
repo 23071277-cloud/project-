@@ -227,3 +227,10 @@ function ai_compliance_template_router($template) {
     return $template;
 }
 
+// 5. Nạp tích hợp Elementor (Custom Widgets & Shortcodes cho Brand Compliance AI)
+$elementor_integration = __DIR__ . '/inc/elementor-integration.php';
+if (file_exists($elementor_integration)) {
+    require_once $elementor_integration;
+}
+
+
