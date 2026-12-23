@@ -1,0 +1,47 @@
+name: Deploy to Pantheon (Manual)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.actor == 'hanhhle'
+
+    steps:
+      - name: Checkout GitHub repo (main)
+        uses: actions/checkout@v4
+        with:
+          path: github-src
+
+      - name: Setup SSH key for Pantheon
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.PANTHEON_SSH_KEY }}" > ~/.ssh/id_pantheon
+          chmod 600 ~/.ssh/id_pantheon
+          ssh-keyscan -p 2222 codeserver.dev.d3adb8e2-c159-488e-a7d0-131cf8521329.drush.in >> ~/.ssh/known_hosts
+
+      - name: Sync & push to Pantheon master
+        env:
+          GIT_SSH_COMMAND: "ssh -i ~/.ssh/id_pantheon -o IdentitiesOnly=yes"
+          PANTHEON_URL: "ssh://codeserver.dev.d3adb8e2-c159-488e-a7d0-131cf8521329@codeserver.dev.d3adb8e2-c159-488e-a7d0-131cf8521329.drush.in:2222/~/repository.git"
+        run: |
+          git clone --depth=1 --branch master "$PANTHEON_URL" pantheon-repo
+
+          # Đồng bộ đúng thư mục WordPress (không xóa nhầm core WP / uploads)
+          rsync -av --delete github-src/AI_Compliance/ pantheon-repo/wp-content/themes/AI_Compliance/
+          rsync -av --delete github-src/brand-compliance-ai/ pantheon-repo/wp-content/plugins/brand-compliance-ai/
+          cp github-src/pcs-queue-versioning.php pantheon-repo/wp-content/plugins/
+          cp github-src/pcs-rest-api-campaign.php pantheon-repo/wp-content/plugins/
+          cp github-src/project-core-system.php pantheon-repo/wp-content/plugins/
+
+          cd pantheon-repo
+          git config user.name "hanhhle"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Không có thay đổi nào để push lên Pantheon."
+          else
+            git commit -m "Deploy from GitHub (${{ github.sha }})"
+            git push origin master
+          fi
