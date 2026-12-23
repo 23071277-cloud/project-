@@ -2182,11 +2182,22 @@ function get_all_campaigns($filter = 'all') {
                 $released_assets++;
             }
 
+            $ver_submitted_date = '';
+            $ver_updated_date   = '';
+            if ($current_ver_id) {
+                $v_post_obj = get_post($current_ver_id);
+                if ($v_post_obj) {
+                    $ver_submitted_date = $v_post_obj->post_date;
+                    $ver_updated_date   = get_post_meta($current_ver_id, '_released_at', true)
+                        ?: (get_post_meta($current_ver_id, '_reviewed_at', true) ?: $v_post_obj->post_modified);
+                }
+            }
+
             $assets_data[] = [
                 'id'                  => $aid,
                 'name'                => $asset_post->post_title,
                 'current_version_id'  => $current_ver_id,
-            'version_id'          => $current_ver_id,
+                'version_id'          => $current_ver_id,
                 'current_version_num' => $version_num,
                 'version'             => $version_label,
                 'version_raw'         => 'V' . $version_num,
@@ -2196,6 +2207,8 @@ function get_all_campaigns($filter = 'all') {
                 'status'              => $status,
                 'file_url'            => $file_url,
                 'review_note'         => $review_note,
+                'submitted'           => $ver_submitted_date,
+                'updated'             => $ver_updated_date,
                 'next_step'           => $next_step,
                 'actions'             => $actions
             ];
@@ -3413,10 +3426,12 @@ function get_realtime_weekly_schedule($week_offset = 0) {
     $campaign_dates = [];
     foreach ($campaigns as $c) {
         $cName = $c['name'] ?? 'Campaign';
-        if (!empty($c['deadline']) && $c['deadline'] !== 'No deadline') {
-            $ts = strtotime($c['deadline']);
-            if ($ts) {
-                $dKey = date('Y-m-d', $ts);
+        $cDeadlineSource = !empty($c['deadline_iso']) ? $c['deadline_iso'] : (!empty($c['deadline_raw']) ? $c['deadline_raw'] : ($c['deadline'] ?? ''));
+        $cDeadlineTs = false;
+        if (!empty($cDeadlineSource) && $cDeadlineSource !== 'No deadline') {
+            $cDeadlineTs = function_exists('pcs_parse_deadline_timestamp') ? pcs_parse_deadline_timestamp($cDeadlineSource) : strtotime($cDeadlineSource);
+            if ($cDeadlineTs) {
+                $dKey = date('Y-m-d', $cDeadlineTs);
                 if (!isset($campaign_dates[$dKey])) {
                     $campaign_dates[$dKey] = [];
                 }
@@ -3445,8 +3460,8 @@ function get_realtime_weekly_schedule($week_offset = 0) {
                 if (!$aDate && !empty($a['updated'])) {
                     $aDate = strtotime($a['updated']);
                 }
-                if (!$aDate && !empty($c['deadline']) && $c['deadline'] !== 'No deadline') {
-                    $aDate = strtotime($c['deadline']);
+                if (!$aDate && $cDeadlineTs) {
+                    $aDate = $cDeadlineTs;
                 }
 
                 if ($aDate) {
