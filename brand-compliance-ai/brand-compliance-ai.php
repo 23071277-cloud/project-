@@ -1840,7 +1840,7 @@ class BrandComplianceAIAuditor {
 
                 var baseGenerationConfig = {
                     temperature: 0.1,
-                    maxOutputTokens: 4096,
+                    maxOutputTokens: 1600,
                     responseMimeType: 'application/json'
                 };
 
@@ -1865,8 +1865,8 @@ class BrandComplianceAIAuditor {
                         maxOutputTokens: baseGenerationConfig.maxOutputTokens,
                         responseMimeType: baseGenerationConfig.responseMimeType
                     };
-                    // Verified ultra-fast mode (~1.5s-3.5s) on Gemini 3.x models; omit on alias models to guarantee zero HTTP 400
-                    if (modelName === 'gemini-3.1-flash-lite-preview' || modelName === 'gemini-3-flash-preview') {
+                    // Ultra-fast 0-thinking mode (~1.5s-3.5s) on Gemini 2.5 / 3.x models; omit on alias models to avoid HTTP 400
+                    if (/^gemini-(2\.5|3)/i.test(modelName) && modelName.indexOf('latest') === -1) {
                         cfg.thinkingConfig = { thinkingBudget: 0 };
                     }
                     return {
@@ -2484,11 +2484,14 @@ class BrandComplianceAIAuditor {
             $system_prompt = $this->get_system_prompt($approved_logos, $custom_rules);
 
             $payload = [
+                'systemInstruction' => [
+                    'parts' => [['text' => $system_prompt . "\n\nKeep reason, explanation, and verdict_summary concise (1-2 sentences each) while preserving full MAS accuracy and exact verbatim detected_text."]]
+                ],
                 'contents' => [
                     [
                         'role' => 'user',
                         'parts' => [
-                            ['text' => $system_prompt . "\n\nPlease audit the submitted asset/document (" . $file_name . ") and return strict JSON."],
+                            ['text' => "Audit the submitted marketing asset/document (" . $file_name . ") and return strict JSON."],
                             [
                                 'inlineData' => [
                                     'mimeType' => $mime_type,
@@ -2500,25 +2503,18 @@ class BrandComplianceAIAuditor {
                 ],
                 'generationConfig' => [
                     'temperature' => 0.1,
-                    'maxOutputTokens' => 4096,
+                    'maxOutputTokens' => 1600,
                     'responseMimeType' => 'application/json'
                 ]
             ];
 
-            // Multi-model server-side failover prioritizing configured model (capped to avoid worker starvation)
-            $primary_model = !empty($model) ? $model : BCA_DEFAULT_MODEL;
-            $candidate_models = array_slice(array_values(array_unique(array_filter([
-                $primary_model,
-                'gemini-3.5-flash-lite',
-                'gemini-flash-lite-latest',
-                'gemini-3.1-flash-lite-preview',
-                'gemini-3-flash-preview'
-            ]))), 0, 3);
+            // Multi-model server-side failover prioritizing cached fastest working model first
+            $candidate_models = $this->get_prioritized_models($model);
 
             $status_code = 0;
             $body = '';
             $last_error = '';
-            $deadline = microtime(true) + 28;
+            $deadline = microtime(true) + 24;
 
             foreach ($candidate_models as $try_model) {
                 $remaining = (int) floor($deadline - microtime(true));
@@ -2526,13 +2522,7 @@ class BrandComplianceAIAuditor {
                     $last_error = $last_error ?: 'AI audit request exceeded safe worker time budget.';
                     break;
                 }
-                $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
-                $response = wp_remote_post($endpoint, [
-                    'headers'   => ['Content-Type' => 'application/json'],
-                    'body'      => wp_json_encode($payload),
-                    'timeout'   => min(18, $remaining),
-                    'sslverify' => true
-                ]);
+                $response = $this->call_gemini_fast($try_model, $api_key, $payload, min(15, $remaining));
 
                 if (is_wp_error($response)) {
                     $last_error = $response->get_error_message();
@@ -2543,6 +2533,7 @@ class BrandComplianceAIAuditor {
                 $body = wp_remote_retrieve_body($response);
 
                 if ($status_code === 200) {
+                    $this->remember_working_model($try_model);
                     break;
                 }
                 if ($status_code === 401 || $status_code === 403) {
@@ -2718,13 +2709,90 @@ EOT;
     }
 
     /**
+     * Return prioritized list of Gemini models, putting the last verified working fast model first
+     * so we never waste seconds retrying a failing/404 model on every request.
+     */
+    public function get_prioritized_models($configured_model = '') {
+        $primary = trim((string) $configured_model);
+        if ($primary === '') {
+            $primary = function_exists('get_option') ? trim((string) get_option('bca_model_name', BCA_DEFAULT_MODEL)) : BCA_DEFAULT_MODEL;
+        }
+        $cached_fast = function_exists('get_transient') ? trim((string) get_transient('bca_fastest_working_model')) : '';
+
+        return array_slice(array_values(array_unique(array_filter([
+            $cached_fast,
+            $primary ?: BCA_DEFAULT_MODEL,
+            'gemini-flash-lite-latest',
+            'gemini-3.5-flash-lite',
+            'gemini-2.5-flash-lite',
+        ]))), 0, 3);
+    }
+
+    /**
+     * Cache the last verified HTTP 200 Gemini model for 30 minutes to eliminate failover latency.
+     */
+    public function remember_working_model($model_name) {
+        $m = trim((string) $model_name);
+        if ($m !== '' && function_exists('set_transient')) {
+            set_transient('bca_fastest_working_model', $m, 30 * MINUTE_IN_SECONDS);
+        }
+    }
+
+    /**
+     * Execute a Gemini generateContent call with zero-thinking latency optimization
+     * (`thinkingConfig.thinkingBudget = 0`) and automatic zero-risk retry if a model rejects thinkingConfig.
+     */
+    public function call_gemini_fast($model_name, $api_key, array $base_payload, $timeout_sec = 15) {
+        $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($model_name) . ':generateContent?key=' . urlencode($api_key);
+        $payload  = $base_payload;
+
+        $no_think_key = 'bca_no_think_' . substr(md5($model_name), 0, 10);
+        $skip_think   = function_exists('get_transient') && (bool) get_transient($no_think_key);
+        $supports_think_opt = !$skip_think && (bool) preg_match('/^gemini-(2\.5|3)/i', $model_name) && stripos($model_name, 'latest') === false;
+
+        if ($supports_think_opt) {
+            if (!isset($payload['generationConfig']) || !is_array($payload['generationConfig'])) {
+                $payload['generationConfig'] = [];
+            }
+            $payload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
+        }
+
+        $res = wp_remote_post($endpoint, [
+            'headers'   => ['Content-Type' => 'application/json'],
+            'body'      => wp_json_encode($payload),
+            'timeout'   => max(5, (int) $timeout_sec),
+            'sslverify' => true,
+        ]);
+
+        // If model rejects thinkingConfig with HTTP 400, remember and retry immediately without thinkingConfig
+        if ($supports_think_opt && !is_wp_error($res) && (int) wp_remote_retrieve_response_code($res) === 400) {
+            $err_body = strtolower((string) wp_remote_retrieve_body($res));
+            if (strpos($err_body, 'thinking') !== false || strpos($err_body, 'unknown name') !== false) {
+                if (function_exists('set_transient')) {
+                    set_transient($no_think_key, 1, DAY_IN_SECONDS);
+                }
+                unset($payload['generationConfig']['thinkingConfig']);
+                $res = wp_remote_post($endpoint, [
+                    'headers'   => ['Content-Type' => 'application/json'],
+                    'body'      => wp_json_encode($payload),
+                    'timeout'   => max(5, (int) $timeout_sec),
+                    'sslverify' => true,
+                ]);
+            }
+        }
+
+        return $res;
+    }
+
+    /**
      * Unified single-call Gemini Vision audit for Theme Maker-Checker integration.
      * Uses the exact same MAS FSG-03 / FSG-G04 / FSG-G02 / SDIC prompt and Settings as Audit Workspace.
      *
      * @param string $file_url
+     * @param bool   $force_rescore Bypass SHA-256 cache when explicitly re-scoring (?rescore=1)
      * @return array|false
      */
-    public function audit_file_url_unified($file_url) {
+    public function audit_file_url_unified($file_url, $force_rescore = false) {
         $api_key = $this->get_api_key();
         if (empty($api_key) || empty($file_url)) {
             return false;
@@ -2762,12 +2830,12 @@ EOT;
             elseif ($ext === 'pdf') $mime_type = 'application/pdf';
             elseif ($ext === 'gif') $mime_type = 'image/gif';
 
-            // Resize large images (> 500 KB) via WP Image Editor so server-side Gemini call finishes in ~2-4s
-            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && filesize($local_path) > 500 * 1024 && function_exists('wp_get_image_editor')) {
+            // Compress & resize images (> 160 KB) to <= 1024px JPEG q=78: cuts upload & vision tokens 60-75% while keeping fine disclaimer text crisp
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && filesize($local_path) > 160 * 1024 && function_exists('wp_get_image_editor')) {
                 $editor = wp_get_image_editor($local_path);
                 if (!is_wp_error($editor)) {
-                    $editor->resize(1280, 1280, false);
-                    $editor->set_quality(82);
+                    $editor->resize(1024, 1024, false);
+                    $editor->set_quality(78);
                     $tmp_file = wp_tempnam('bca_opt_');
                     $saved = $editor->save($tmp_file, 'image/jpeg');
                     if (!is_wp_error($saved) && !empty($saved['path']) && file_exists($saved['path'])) {
@@ -2787,7 +2855,7 @@ EOT;
         }
 
         if (empty($file_bytes)) {
-            $res = wp_remote_get($file_url, ['timeout' => 10, 'sslverify' => false]);
+            $res = wp_remote_get($file_url, ['timeout' => 8, 'sslverify' => false]);
             if (is_wp_error($res) || wp_remote_retrieve_response_code($res) !== 200) {
                 return false;
             }
@@ -2804,43 +2872,46 @@ EOT;
 
         $approved_logos = get_option('bca_approved_logos', 'DBS, OCBC, UOB, Standard Chartered, HSBC, Citibank, PayNow, GrabPay, Visa, Mastercard, MariBank');
         $custom_rules   = get_option('bca_custom_guidelines', '');
-        $system_prompt  = $this->get_system_prompt($approved_logos, $custom_rules);
+
+        // SHA-256 content + rule cache: instant (<0.05s) on repeated identical uploads unless ?rescore=1
+        $cache_key = 'bca_ua_' . substr(hash('sha256', $file_bytes . '|' . $approved_logos . '|' . $custom_rules), 0, 24);
+        if (!$force_rescore && function_exists('get_transient')) {
+            $cached = get_transient($cache_key);
+            if (is_array($cached) && isset($cached['check_01_foreign_logos'])) {
+                return $cached;
+            }
+        }
+
+        $system_prompt = $this->get_system_prompt($approved_logos, $custom_rules)
+            . "\n\nKeep reason, explanation, and verdict_summary concise (1-2 sentences each) while preserving full MAS accuracy and exact verbatim detected_text.";
 
         $payload = [
+            'systemInstruction' => [
+                'parts' => [['text' => $system_prompt]]
+            ],
             'contents' => [[
                 'role'  => 'user',
                 'parts' => [
-                    ['text' => $system_prompt . "\n\nPlease perform a rigorous compliance audit on this marketing asset."],
+                    ['text' => "Perform a rigorous compliance audit on this marketing asset and return strict JSON."],
                     ['inlineData' => ['mimeType' => $mime_type, 'data' => base64_encode($file_bytes)]]
                 ]
             ]],
             'generationConfig' => [
                 'temperature'      => 0.1,
-                'maxOutputTokens'  => 4096,
+                'maxOutputTokens'  => 1600,
                 'responseMimeType' => 'application/json'
             ]
         ];
 
-        $model = trim((string) get_option('bca_model_name', BCA_DEFAULT_MODEL));
-        $candidate_models = array_slice(array_values(array_unique(array_filter([
-            $model ?: BCA_DEFAULT_MODEL,
-            'gemini-3.5-flash-lite',
-            'gemini-flash-lite-latest'
-        ]))), 0, 2);
-
+        $candidate_models = $this->get_prioritized_models();
         $deadline = microtime(true) + 22;
+
         foreach ($candidate_models as $try_model) {
             $remaining = (int) floor($deadline - microtime(true));
             if ($remaining < 5) {
                 break;
             }
-            $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
-            $response = wp_remote_post($endpoint, [
-                'headers'   => ['Content-Type' => 'application/json'],
-                'body'      => wp_json_encode($payload),
-                'timeout'   => min(15, $remaining),
-                'sslverify' => true
-            ]);
+            $response = $this->call_gemini_fast($try_model, $api_key, $payload, min(14, $remaining));
             if (is_wp_error($response)) {
                 continue;
             }
@@ -2857,6 +2928,10 @@ EOT;
             $raw_text = preg_replace('/\s*```$/', '', trim($raw_text));
             $parsed = json_decode($raw_text, true);
             if (is_array($parsed) && isset($parsed['check_01_foreign_logos'])) {
+                $this->remember_working_model($try_model);
+                if (function_exists('set_transient')) {
+                    set_transient($cache_key, $parsed, 6 * HOUR_IN_SECONDS);
+                }
                 return $parsed;
             }
         }

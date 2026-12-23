@@ -964,7 +964,7 @@ class PCS_Compliance_Chat_Assistant {
         $rag_service = PCS_RAG_Service::get_instance();
         $retrieved_chunks = $rag_service->retrieve($rag_query, [
             'campaign_id' => $ctx['campaign_id'],
-            'top_k'       => 6,
+            'top_k'       => 4,
             'min_score'   => 1.35,
         ]);
 
@@ -1157,19 +1157,27 @@ class PCS_Compliance_Chat_Assistant {
             'contents'         => $contents,
             'generationConfig' => [
                 'temperature'      => 0.15,
-                'maxOutputTokens'  => 1400,
+                'maxOutputTokens'  => 900,
                 'responseMimeType' => 'application/json',
             ],
         ];
 
-        $configured_model = function_exists('get_option') ? trim((string) get_option('bca_model_name', defined('BCA_DEFAULT_MODEL') ? BCA_DEFAULT_MODEL : 'gemini-3.5-flash-lite')) : 'gemini-3.5-flash-lite';
-        $candidate_models = array_slice(array_values(array_unique(array_filter([
-            $configured_model,
-            'gemini-3.5-flash-lite',
-            'gemini-flash-lite-latest',
-        ]))), 0, 2);
+        $auditor = (class_exists('BrandComplianceAIAuditor') && method_exists('BrandComplianceAIAuditor', 'get_instance'))
+            ? BrandComplianceAIAuditor::get_instance()
+            : null;
 
-        $deadline = microtime(true) + 26;
+        if ($auditor && method_exists($auditor, 'get_prioritized_models')) {
+            $candidate_models = $auditor->get_prioritized_models();
+        } else {
+            $configured_model = function_exists('get_option') ? trim((string) get_option('bca_model_name', defined('BCA_DEFAULT_MODEL') ? BCA_DEFAULT_MODEL : 'gemini-3.5-flash-lite')) : 'gemini-3.5-flash-lite';
+            $candidate_models = array_slice(array_values(array_unique(array_filter([
+                $configured_model,
+                'gemini-flash-lite-latest',
+                'gemini-3.5-flash-lite',
+            ]))), 0, 2);
+        }
+
+        $deadline = microtime(true) + 22;
         $last_err = '';
 
         foreach ($candidate_models as $try_model) {
@@ -1178,13 +1186,17 @@ class PCS_Compliance_Chat_Assistant {
                 $last_err = 'Request exceeded safe timeout budget.';
                 break;
             }
-            $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
-            $response = wp_remote_post($endpoint, [
-                'headers'   => ['Content-Type' => 'application/json'],
-                'body'      => wp_json_encode($payload),
-                'timeout'   => min(18, $remaining),
-                'sslverify' => true,
-            ]);
+            if ($auditor && method_exists($auditor, 'call_gemini_fast')) {
+                $response = $auditor->call_gemini_fast($try_model, $api_key, $payload, min(14, $remaining));
+            } else {
+                $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
+                $response = wp_remote_post($endpoint, [
+                    'headers'   => ['Content-Type' => 'application/json'],
+                    'body'      => wp_json_encode($payload),
+                    'timeout'   => min(14, $remaining),
+                    'sslverify' => true,
+                ]);
+            }
 
             if (is_wp_error($response)) {
                 $last_err = $response->get_error_message();
@@ -1198,6 +1210,10 @@ class PCS_Compliance_Chat_Assistant {
             if ($code !== 200) {
                 $last_err = 'Gemini API returned HTTP ' . $code;
                 continue;
+            }
+
+            if ($auditor && method_exists($auditor, 'remember_working_model')) {
+                $auditor->remember_working_model($try_model);
             }
 
             $body     = json_decode(wp_remote_retrieve_body($response), true);
@@ -1272,7 +1288,7 @@ PROMPT;
                     $c['title'] ?? '',
                     (int) ($c['page'] ?? 1),
                     $c['section'] ?? 'General',
-                    substr((string) ($c['text'] ?? ''), 0, 900)
+                    substr((string) ($c['text'] ?? ''), 0, 650)
                 );
             }
         }

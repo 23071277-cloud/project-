@@ -8207,7 +8207,9 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     $ai_locked_now  = function_exists('pcs_ai_job_is_locked') && pcs_ai_job_is_locked($vid);
     $can_run_ai_now = $force_rescore || ($allow_ai_run && $ver_status_now !== 'scoring' && !$ai_locked_now);
     if ($can_run_ai_now && empty($existing_checks) && !empty($file_url) && function_exists('pcs_run_ai_scoring_for_version')) {
-        $run_res = pcs_run_ai_scoring_for_version($vid);
+        $run_res = function_exists('pcs_run_ai_scoring_for_version_unified')
+            ? pcs_run_ai_scoring_for_version_unified($vid, $force_rescore)
+            : pcs_run_ai_scoring_for_version($vid);
         if (is_array($run_res) && empty($run_res['error'])) {
             foreach ($run_res as $crit => $r_item) {
                 $existing_checks[$crit] = [
@@ -8627,7 +8629,7 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
  * --------------------------------------------------------------------------
  */
 if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
-    function pcs_run_ai_scoring_for_version_unified($version_id) {
+    function pcs_run_ai_scoring_for_version_unified($version_id, $force_rescore = false) {
         $version_id = intval($version_id);
         if (!$version_id) {
             return ['error' => 'Invalid version ID'];
@@ -8666,7 +8668,7 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
         $unified_report = null;
         if (class_exists('BrandComplianceAIAuditor') && method_exists('BrandComplianceAIAuditor', 'audit_file_url_unified')) {
             $unified_attempted = true;
-            $unified_res = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified($file_url);
+            $unified_res = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified($file_url, (bool) $force_rescore);
             if (is_array($unified_res) && isset($unified_res['check_01_foreign_logos'])) {
                 $c1 = $unified_res['check_01_foreign_logos'] ?? [];
                 $c2 = $unified_res['check_02_brand_guidelines'] ?? [];

@@ -148,15 +148,23 @@ You must output strictly valid JSON matching this schema:
   }
 }";
 
-    $configured_model = trim((string) get_option('bca_model_name', 'gemini-3.5-flash-lite'));
-    if (empty($configured_model)) {
-        $configured_model = 'gemini-3.5-flash-lite';
+    $auditor = ( class_exists( 'BrandComplianceAIAuditor' ) && method_exists( 'BrandComplianceAIAuditor', 'get_instance' ) )
+        ? BrandComplianceAIAuditor::get_instance()
+        : null;
+
+    if ( $auditor && method_exists( $auditor, 'get_prioritized_models' ) ) {
+        $candidate_models = $auditor->get_prioritized_models();
+    } else {
+        $configured_model = trim((string) get_option('bca_model_name', 'gemini-3.5-flash-lite'));
+        if (empty($configured_model)) {
+            $configured_model = 'gemini-3.5-flash-lite';
+        }
+        $candidate_models = array_slice(array_values(array_unique([
+            $configured_model,
+            'gemini-flash-lite-latest',
+            'gemini-3.5-flash-lite',
+        ])), 0, 2);
     }
-    $candidate_models = array_slice(array_values(array_unique([
-        $configured_model,
-        'gemini-3.5-flash-lite',
-        'gemini-flash-lite-latest',
-    ])), 0, 2);
 
     $payload_parts = [
         [ 'text' => "Audit criterion: {$criterion}. Prompt version: {$prompt_version}. Please inspect the attached marketing creative carefully and score strictly based on actual visual/textual content." ]
@@ -189,7 +197,8 @@ You must output strictly valid JSON matching this schema:
         ],
         'generationConfig' => [
             'responseMimeType' => 'application/json',
-            'temperature'      => 0.2,
+            'temperature'      => 0.15,
+            'maxOutputTokens'  => 900,
         ]
     ];
 
@@ -200,18 +209,28 @@ You must output strictly valid JSON matching this schema:
         if ( $remaining < 4 ) {
             break;
         }
-        $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
-        $api_res = wp_remote_post( $endpoint, [
-            'headers'   => [ 'Content-Type' => 'application/json' ],
-            'body'      => wp_json_encode( $request_body ),
-            'timeout'   => min( 12, $remaining ),
-            'sslverify' => true,
-        ] );
+        if ( $auditor && method_exists( $auditor, 'call_gemini_fast' ) ) {
+            $api_res = $auditor->call_gemini_fast( $try_model, $api_key, $request_body, min( 12, $remaining ) );
+        } else {
+            $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
+            $api_res = wp_remote_post( $endpoint, [
+                'headers'   => [ 'Content-Type' => 'application/json' ],
+                'body'      => wp_json_encode( $request_body ),
+                'timeout'   => min( 12, $remaining ),
+                'sslverify' => true,
+            ] );
+        }
         if ( is_wp_error( $api_res ) ) {
             continue;
         }
         $code = wp_remote_retrieve_response_code( $api_res );
-        if ( $code === 200 || $code === 401 || $code === 403 || $code === 429 ) {
+        if ( $code === 200 ) {
+            if ( $auditor && method_exists( $auditor, 'remember_working_model' ) ) {
+                $auditor->remember_working_model( $try_model );
+            }
+            break;
+        }
+        if ( $code === 401 || $code === 403 || $code === 429 ) {
             break;
         }
     }

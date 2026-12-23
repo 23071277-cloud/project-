@@ -2259,7 +2259,7 @@ $fileUrl      = $version['file_url'] ?? '';
             if (aiCompleted) { stopPolling(); return; }
             if (document.hidden || isPolling) return;
             pollCount++;
-            if (pollCount > 45) { stopPolling(); return; }
+            if (pollCount > 90) { stopPolling(); return; }
             isPolling = true;
             fetch(statusUrl + '&_=' + Date.now(), { cache: 'no-store' })
                 .then(function(res) { return res.json(); })
@@ -2267,7 +2267,7 @@ $fileUrl      = $version['file_url'] ?? '';
                     if (data && data.done) {
                         stopPolling();
                         handleAiFinished(data);
-                    } else if (needsRetryTrigger && !isTriggeringAi && pollCount % 2 === 0) {
+                    } else if (needsRetryTrigger && !isTriggeringAi && pollCount % 3 === 0) {
                         triggerAiRun();
                     }
                 })
@@ -2275,7 +2275,7 @@ $fileUrl      = $version['file_url'] ?? '';
                 .finally(function() {
                     isPolling = false;
                 });
-        }, 4000);
+        }, 2000);
 
         // Rời trang thì dừng polling ngay (AI vẫn chạy tiếp ở server)
         window.addEventListener('pagehide', stopPolling);
