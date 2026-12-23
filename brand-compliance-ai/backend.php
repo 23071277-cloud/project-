@@ -47,20 +47,34 @@ if ( ! function_exists( 'pcs_run_ai_scoring_for_version' ) ) {
     $criteria = [ 'foreign_logo', 'guideline', 'mas_rule' ];
     $results  = [];
 
+    // Resolve campaign ID to pass campaign-specific guidelines to Gemini
+    $asset_id    = (int) get_post_meta( $version_id, '_asset_id', true );
+    $campaign_id = (int) get_post_meta( $version_id, '_campaign_id', true );
+    if ( ! $campaign_id && $asset_id > 0 ) {
+        $campaign_id = (int) get_post_meta( $asset_id, '_campaign_id', true );
+    }
+
     // Gọi 1 lần duy nhất qua BrandComplianceAIAuditor (tránh 3 vòng gọi API tuần tự gây nghẽn PHP worker)
     $unified_attempted = false;
     $unified_report    = null;
     if ( class_exists( 'BrandComplianceAIAuditor' ) && method_exists( 'BrandComplianceAIAuditor', 'audit_file_url_unified' ) ) {
         $unified_attempted = true;
-        $unified_res       = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified( $file_url );
+        $unified_res       = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified( $file_url, false, $campaign_id );
         if ( is_array( $unified_res ) && isset( $unified_res['check_01_foreign_logos'] ) ) {
             $c1 = $unified_res['check_01_foreign_logos'] ?? [];
             $c2 = $unified_res['check_02_brand_guidelines'] ?? [];
             $c3 = $unified_res['check_03_mas_rules'] ?? [];
-            update_post_meta( $version_id, '_overall_verdict', sanitize_text_field( $unified_res['overall_verdict'] ?? '' ) );
-            update_post_meta( $version_id, '_overall_score', intval( $unified_res['overall_score'] ?? 0 ) );
-            update_post_meta( $version_id, '_verdict_summary', sanitize_textarea_field( $unified_res['verdict_summary'] ?? '' ) );
-            update_post_meta( $version_id, '_human_checker_actions', wp_json_encode( $unified_res['human_checker_actions'] ?? [] ) );
+            $prev_meta_int = function_exists( 'pcs_internal' ) ? pcs_internal( true ) : false;
+            try {
+                update_post_meta( $version_id, '_overall_verdict', sanitize_text_field( $unified_res['overall_verdict'] ?? '' ) );
+                update_post_meta( $version_id, '_overall_score', intval( $unified_res['overall_score'] ?? 0 ) );
+                update_post_meta( $version_id, '_verdict_summary', sanitize_textarea_field( $unified_res['verdict_summary'] ?? '' ) );
+                update_post_meta( $version_id, '_human_checker_actions', wp_json_encode( $unified_res['human_checker_actions'] ?? [] ) );
+            } finally {
+                if ( function_exists( 'pcs_internal' ) ) {
+                    pcs_internal( $prev_meta_int );
+                }
+            }
             $unified_report = [
                 'foreign_logo' => [
                     'score'        => (int) ( $c1['score'] ?? 0 ),
@@ -162,34 +176,49 @@ if ( ! function_exists( 'pcs_run_ai_scoring_for_version' ) ) {
             ]
         ]);
 
-        if ( ! empty( $existing_checks ) ) {
-            $check_id = $existing_checks[0]->ID;
-            wp_update_post([
-                'ID'         => $check_id,
-                'post_title' => "Version {$version_id} - Check {$criterion}"
-            ]);
-        } else {
-            $check_id = wp_insert_post([
-                'post_type'   => 'check_result',
-                'post_status' => 'publish',
-                'post_title'  => "Version {$version_id} - Check {$criterion}"
-            ]);
-        }
+        // Enable pcs_internal(true) so pcs_guard_check_meta() allows system AI writes even when triggered by a Maker
+        $prev_internal = function_exists( 'pcs_internal' ) ? pcs_internal( true ) : false;
+        try {
+            if ( ! empty( $existing_checks ) ) {
+                $check_id = $existing_checks[0]->ID;
+                wp_update_post([
+                    'ID'         => $check_id,
+                    'post_title' => "Version {$version_id} - Check {$criterion}"
+                ]);
+            } else {
+                $check_id = wp_insert_post([
+                    'post_type'   => 'check_result',
+                    'post_status' => 'publish',
+                    'post_title'  => "Version {$version_id} - Check {$criterion}"
+                ]);
+            }
 
-        // LƯU TOÀN BỘ POST META CHUẨN VÀO DATABASE
-        update_post_meta( $check_id, '_version_id',          $version_id );
-        update_post_meta( $check_id, '_criterion',           $criterion );
-        update_post_meta( $check_id, '_score',               $score );
-        update_post_meta( $check_id, '_status',              $status );
-        update_post_meta( $check_id, '_finding',             $finding );
-        update_post_meta( $check_id, '_analysis',            $analysis );
-        update_post_meta( $check_id, '_reason',              $reason );
-        update_post_meta( $check_id, '_source_quote',        $source_quote );
-        update_post_meta( $check_id, '_regulatory_doc',      $reg_doc );
-        update_post_meta( $check_id, '_regulatory_section',  $reg_section );
-        update_post_meta( $check_id, '_page_number',         $page_number );
-        update_post_meta( $check_id, '_page_context',        $page_context );
-        update_post_meta( $check_id, '_evaluated_at',        current_time( 'mysql' ) );
+            if ( $check_id && ! is_wp_error( $check_id ) ) {
+                // LƯU TOÀN BỘ POST META CHUẨN VÀO DATABASE
+                update_post_meta( $check_id, '_version_id',          $version_id );
+                update_post_meta( $check_id, '_criterion',           $criterion );
+                update_post_meta( $check_id, '_checker_type',        'ai' );
+                update_post_meta( $check_id, '_score',               $score );
+                update_post_meta( $check_id, '_status',              $status );
+                update_post_meta( $check_id, '_finding',             $finding );
+                update_post_meta( $check_id, '_analysis',            $analysis );
+                update_post_meta( $check_id, '_reason',              $reason );
+                update_post_meta( $check_id, '_source_quote',        $source_quote );
+                update_post_meta( $check_id, '_regulatory_doc',      $reg_doc );
+                update_post_meta( $check_id, '_regulatory_section',  $reg_section );
+                update_post_meta( $check_id, '_page_number',         $page_number );
+                update_post_meta( $check_id, '_page_context',        $page_context );
+                update_post_meta( $check_id, '_evaluated_at',        current_time( 'mysql' ) );
+
+                if ( function_exists( 'pcs_recompute_verdict' ) ) {
+                    pcs_recompute_verdict( $check_id );
+                }
+            }
+        } finally {
+            if ( function_exists( 'pcs_internal' ) ) {
+                pcs_internal( $prev_internal );
+            }
+        }
 
         $results[ $criterion ] = [
             'check_id'           => $check_id,
