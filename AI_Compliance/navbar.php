@@ -1694,9 +1694,11 @@ window.addEventListener('click', function(e) {
 
     function updateKpisInPlace(kpis) {
         if (!kpis) return;
+        var progVal = (typeof kpis.progress === 'number') ? kpis.progress : (typeof kpis.in_progress === 'number' ? kpis.in_progress : 0);
+        var compVal = (typeof kpis.completed === 'number') ? kpis.completed : 0;
         updateKpiBox('.kpi-icon-box.status-draft', kpis.draft);
-        updateKpiBox('.kpi-icon-box.status-progress', kpis.progress || kpis.in_progress || kpis.scoring);
-        updateKpiBox('.kpi-icon-box.status-completed', kpis.completed || kpis.approved);
+        updateKpiBox('.kpi-icon-box.status-progress', progVal);
+        updateKpiBox('.kpi-icon-box.status-completed', compVal);
         updateKpiBox('.kpi-icon-box.status-scoring', kpis.scoring);
         updateKpiBox('.kpi-icon-box.status-in-review', kpis.in_review);
         updateKpiBox('.kpi-icon-box.status-rejected', kpis.rejected);

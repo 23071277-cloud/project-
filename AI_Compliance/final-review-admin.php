@@ -1007,51 +1007,81 @@ $compareScreenUrl = $data['campaign_id'] ? add_query_arg([
                     </div>
 
                     <!-- Card 2: Checker Sign-off Verification -->
+                    <?php
+                        $verStatusNow      = strtolower(trim((string) ($data['status'] ?? 'draft')));
+                        $isCheckerApproved = in_array($verStatusNow, ['approved', 'released'], true);
+                        $isCheckerRejected = ($verStatusNow === 'rejected');
+                        if ($isCheckerApproved) {
+                            $checkerTagClass = 'pass';
+                            $checkerTagText  = 'Approved';
+                        } elseif ($isCheckerRejected) {
+                            $checkerTagClass = 'fail';
+                            $checkerTagText  = 'Rejected';
+                        } else {
+                            $checkerTagClass = 'needs';
+                            $checkerTagText  = ($verStatusNow === 'scoring') ? 'Scoring' : (($verStatusNow === 'draft') ? 'Draft' : 'Pending Review');
+                        }
+                        $checkerDisplayName = $isCheckerApproved || $isCheckerRejected
+                            ? ('C · ' . ($data['checker_name'] ?: 'Assigned Checker'))
+                            : 'Awaiting Checker';
+                        $signedAt = ($isCheckerApproved || $isCheckerRejected)
+                            ? ((!empty($data['checker_reviewed_at']) && $data['checker_reviewed_at'] !== '—') ? $data['checker_reviewed_at'] : '—')
+                            : '—';
+                    ?>
                     <div class="panel-card">
                         <div class="panel-card-title">
                             <span>Checker Compliance Sign-off</span>
-                            <span class="verdict-tag pass">Approved</span>
+                            <span class="verdict-tag <?php echo esc_attr($checkerTagClass); ?>"><?php echo esc_html($checkerTagText); ?></span>
                         </div>
 
                         <div class="context-grid">
                             <div>
                                 <div class="context-label">Checker Reviewer</div>
-                                <div class="context-val">C &middot; <?php echo esc_html($data['checker_name']); ?></div>
+                                <div class="context-val"><?php echo esc_html($checkerDisplayName); ?></div>
                             </div>
                             <div>
                                 <div class="context-label">Signed-off At</div>
-                                <div class="context-val" style="font-size: 12px;"><?php 
-                                    $signedAt = (!empty($data['checker_reviewed_at']) && $data['checker_reviewed_at'] !== '—')
-                                        ? $data['checker_reviewed_at']
-                                        : (!empty($data['submitted_at']) && $data['submitted_at'] !== '—' ? $data['submitted_at'] : date('d M Y, H:i \S\G\T'));
-                                    echo esc_html($signedAt); 
-                                ?></div>
+                                <div class="context-val" style="font-size: 12px;"><?php echo esc_html($signedAt); ?></div>
                             </div>
                         </div>
 
                         <div>
                             <div class="context-label" style="margin-bottom: 4px;">Checker Review Remarks</div>
                             <div class="checker-notes-box">
-                                <?php if (!empty($data['checker_notes'])): ?>
-                                    &ldquo;<?php echo esc_html($data['checker_notes']); ?>&rdquo;
+                                <?php if ($isCheckerApproved): ?>
+                                    <?php if (!empty($data['checker_notes'])): ?>
+                                        &ldquo;<?php echo esc_html($data['checker_notes']); ?>&rdquo;
+                                    <?php else: ?>
+                                        <em>Checker approved this version with no additional remarks.</em>
+                                    <?php endif; ?>
+                                <?php elseif ($isCheckerRejected): ?>
+                                    <?php if (!empty($data['checker_notes'])): ?>
+                                        &ldquo;<?php echo esc_html($data['checker_notes']); ?>&rdquo;
+                                    <?php else: ?>
+                                        <em>Checker rejected this version and requested revisions.</em>
+                                    <?php endif; ?>
                                 <?php else: ?>
-                                    <em>Checker confirmed compliance with brand guidelines. No revisions requested.</em>
+                                    <em>Awaiting Checker compliance review and sign-off. Only Checker-approved versions can proceed to production release.</em>
                                 <?php endif; ?>
                             </div>
                         </div>
                     </div>
 
                     <!-- Card 3: AI Compliance Pre-Flight Summary -->
+                    <?php
+                        $aiOverallVerdict = strtoupper(trim((string) ($data['overall_verdict'] ?? 'PENDING')));
+                        $aiOverallClass   = ($aiOverallVerdict === 'PASS') ? 'pass' : (($aiOverallVerdict === 'FAIL') ? 'fail' : 'needs');
+                    ?>
                     <div class="panel-card">
                         <div class="panel-card-title">
                             <span>AI Compliance Evaluation</span>
-                            <span class="verdict-tag pass">Pass</span>
+                            <span class="verdict-tag <?php echo esc_attr($aiOverallClass); ?>"><?php echo esc_html($aiOverallVerdict); ?></span>
                         </div>
 
                         <div class="checks-list">
                             <?php if (!empty($data['checks'])): ?>
                                 <?php foreach (array_slice($data['checks'], 0, 4) as $chk): 
-                                    $v = strtoupper($chk['verdict'] ?? 'PASS');
+                                    $v = strtoupper($chk['verdict'] ?? 'PENDING');
                                     $tagClass = ($v === 'PASS') ? 'pass' : (($v === 'FAIL') ? 'fail' : 'needs');
                                 ?>
                                     <div class="check-item-row">
@@ -1061,16 +1091,8 @@ $compareScreenUrl = $data['campaign_id'] ? add_query_arg([
                                 <?php endforeach; ?>
                             <?php else: ?>
                                 <div class="check-item-row">
-                                    <span>Brand Logo & Asset Integrity</span>
-                                    <span class="verdict-tag pass">PASS</span>
-                                </div>
-                                <div class="check-item-row">
-                                    <span>Mandatory Risk Disclosures</span>
-                                    <span class="verdict-tag pass">PASS</span>
-                                </div>
-                                <div class="check-item-row">
-                                    <span>Fair Dealing Principles (MAS Notice 637)</span>
-                                    <span class="verdict-tag pass">PASS</span>
+                                    <span style="color: #5F657B; font-style: italic;">No AI compliance check results recorded for this version yet.</span>
+                                    <span class="verdict-tag needs">PENDING</span>
                                 </div>
                             <?php endif; ?>
                         </div>
@@ -1106,8 +1128,8 @@ $compareScreenUrl = $data['campaign_id'] ? add_query_arg([
                                     </div>
                                 <?php endif; ?>
                             </div>
-                        <?php else: ?>
-                            <!-- Authorization Form -->
+                        <?php elseif ($verStatusNow === 'approved'): ?>
+                            <!-- Authorization Form (ONLY available for Checker-approved versions) -->
                             <form method="POST" action="" class="form-release">
                                 <input type="hidden" name="action" value="admin_release">
                                 <input type="hidden" name="version_id" value="<?php echo esc_attr($data['version_id']); ?>">
@@ -1137,6 +1159,19 @@ $compareScreenUrl = $data['campaign_id'] ? add_query_arg([
                                     <span>Request Revisions</span>
                                 </button>
                             </form>
+                        <?php else: ?>
+                            <!-- Locked State: Version has NOT been approved by Checker yet -->
+                            <div style="padding: 14px 16px; border-radius: 10px; background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; font-size: 13px; line-height: 1.5;">
+                                <div style="font-weight: 700; margin-bottom: 4px;">Awaiting Checker Approval</div>
+                                <div>
+                                    Only versions signed off as <strong>Approved</strong> by a Checker can be released to production. Current status: <strong><?php echo esc_html($data['status_label'] ?: ucfirst(str_replace('_', ' ', $verStatusNow))); ?></strong>.
+                                </div>
+                                <div style="margin-top: 10px;">
+                                    <a href="<?php echo esc_url($approvalQueueUrl); ?>" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; background: #4E56A6; color: #FFFFFF; border-radius: 8px; font-size: 12px; font-weight: 600; text-decoration: none;">
+                                        Back to Final Approval Queue &rarr;
+                                    </a>
+                                </div>
+                            </div>
                         <?php endif; ?>
 
                         <a href="<?php echo esc_url($auditScreenUrl); ?>" class="audit-trail-link">

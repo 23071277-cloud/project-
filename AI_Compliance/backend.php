@@ -2133,7 +2133,7 @@ function get_all_campaigns($filter = 'all') {
                 $u_maker = get_userdata($uploader_id);
                 if ($u_maker) $maker_name = $u_maker->display_name;
             }
-            $checker_name = 'Checker';
+            $checker_name = '—';
             if ($reviewer_id) {
                 $u_checker = get_userdata($reviewer_id);
                 if ($u_checker) $checker_name = $u_checker->display_name;
@@ -3605,38 +3605,60 @@ function get_checker_review_queue($filter = 'all') {
         }
     }
 
+    $currentUser = function_exists('get_current_user_profile') ? get_current_user_profile() : null;
+    $currentRole = strtoupper($currentUser['role'] ?? '');
+    $currentUid  = (int) ($currentUser['id'] ?? 0);
+
     $queue = [];
     foreach ($versions as $v_post) {
-        $vid = $v_post->ID;
+        $vid = (int) $v_post->ID;
         $aid = (int) get_post_meta($vid, '_asset_id', true);
-        $v_num = (int) get_post_meta($vid, '_version_number', true) ?: 1;
-        $uploader_id = (int) get_post_meta($vid, '_uploaded_by', true) ?: (int) $v_post->post_author;
-        $file_url = get_post_meta($vid, '_file_url', true);
-        
-        // Asset post
-        $asset_title = 'Asset #' . $aid;
-        $cid = 0;
-        if ($aid) {
-            $a_post = get_post($aid);
-            if ($a_post) {
-                $asset_title = $a_post->post_title;
-                $cid = (int) get_post_meta($aid, '_campaign_id', true);
+        if ($aid <= 0) {
+            continue; // Bỏ qua version mồ côi không gắn asset
+        }
+        $a_post = get_post($aid);
+        if (!$a_post || $a_post->post_status !== 'publish') {
+            continue; // Bỏ qua asset đã bị xóa / trash / draft
+        }
+
+        // Chỉ đếm & hiển thị phiên bản hiện hành của asset (không hiển thị version lịch sử đã bị ghi đè)
+        $cur_ver_id = (int) get_post_meta($aid, '_current_version_id', true);
+        if ($cur_ver_id > 0 && $cur_ver_id !== $vid) {
+            continue;
+        }
+
+        $cid = (int) get_post_meta($aid, '_campaign_id', true);
+        if ($cid <= 0) {
+            continue;
+        }
+        $c_post = get_post($cid);
+        if (!$c_post || $c_post->post_status !== 'publish') {
+            continue; // Bỏ qua asset thuộc campaign đã bị xóa / chưa publish
+        }
+
+        // Phân quyền nghiêm ngặt theo campaign được gán (Checker chỉ thấy campaign trong _checker_ids)
+        if ($currentRole === 'CHECKER' && $currentUid > 0 && function_exists('pcs_id_list')) {
+            $assigned_checkers = pcs_id_list($cid, '_checker_ids');
+            if (!in_array($currentUid, $assigned_checkers, true)) {
+                continue;
+            }
+        } elseif ($currentRole === 'MAKER' && $currentUid > 0 && function_exists('pcs_id_list')) {
+            $assigned_makers = pcs_id_list($cid, '_maker_ids');
+            if (!in_array($currentUid, $assigned_makers, true)) {
+                continue;
             }
         }
 
+        $v_num = (int) get_post_meta($vid, '_version_number', true) ?: 1;
+        $uploader_id = (int) get_post_meta($vid, '_uploaded_by', true) ?: (int) $v_post->post_author;
+        $file_url = get_post_meta($vid, '_file_url', true);
+        $asset_title = $a_post->post_title;
+
         // Campaign post
-        $campaign_title = 'General Campaign';
-        $deadline_display = 'No deadline';
-        $priority = 'Normal';
-        if ($cid) {
-            $c_post = get_post($cid);
-            if ($c_post) {
-                $campaign_title = $c_post->post_title;
-                $dl_info = function_exists('pcs_get_campaign_deadline_info') ? pcs_get_campaign_deadline_info($cid) : ['display' => 'No deadline'];
-                $deadline_display = $dl_info['display'];
-                $priority = get_post_meta($cid, '_priority', true) ?: 'Normal';
-            }
-        }
+        $campaign_title = $c_post->post_title;
+        $dl_info = function_exists('pcs_get_campaign_deadline_info') ? pcs_get_campaign_deadline_info($cid) : ['display' => 'No deadline'];
+        $deadline_display = $dl_info['display'];
+        $priority = get_post_meta($cid, '_priority', true) ?: 'Normal';
 
         // Maker User
         $maker_name = 'Maker';
@@ -3752,6 +3774,8 @@ function get_checker_kpis() {
         'total'     => 0
     ];
 
+    // Nguồn dữ liệu duy nhất: chỉ đếm các Asset thuộc Campaign đang tồn tại & được phân quyền cho Checker.
+    // Tuyệt đối KHÔNG fallback đếm toàn bộ asset/version mồ côi trong DB khi không có campaign!
     if (function_exists('get_all_campaigns')) {
         $campaigns = get_all_campaigns('all');
         foreach ($campaigns as $camp) {
@@ -3770,56 +3794,6 @@ function get_checker_kpis() {
         }
     }
 
-    if ($counts['total'] === 0 && pcs_is_wp() && function_exists('get_posts')) {
-        $all_assets = get_posts([
-            'post_type'      => ['asset', 'brand_asset'],
-            'post_status'    => 'publish',
-            'posts_per_page' => -1
-        ]);
-        foreach ($all_assets as $ast_post) {
-            $cur_ver_id = (int) get_post_meta($ast_post->ID, '_current_version_id', true);
-            $st = 'draft';
-            if ($cur_ver_id) {
-                $st = get_post_meta($cur_ver_id, '_status', true) ?: 'draft';
-                if ($st === 'scoring') {
-                    $ai_done = (int) get_post_meta($cur_ver_id, '_ai_completed', true);
-                    if ($ai_done === 1) {
-                        if (function_exists('pcs_transition_version_to_in_review')) {
-                            pcs_transition_version_to_in_review($cur_ver_id, $ast_post->ID);
-                        }
-                        $st = 'in_review';
-                    }
-                }
-            }
-            $st = str_replace([' ', '-'], '_', strtolower(trim($st)));
-            if ($st === 'awaiting_release' || $st === 'awaiting') $st = 'approved';
-            if (isset($counts[$st])) {
-                $counts[$st]++;
-            } else {
-                $counts['draft']++;
-            }
-            $counts['total']++;
-        }
-    }
-
-    // Đảm bảo số lượng scoring phản ánh trung thực toàn bộ asset versions đang chấm điểm AI
-    if (pcs_is_wp() && function_exists('get_posts')) {
-        $scoring_posts = get_posts([
-            'post_type'      => 'asset_version',
-            'post_status'    => ['publish', 'any'],
-            'posts_per_page' => -1,
-            'meta_query'     => [
-                [
-                    'key'   => '_status',
-                    'value' => 'scoring'
-                ]
-            ]
-        ]);
-        if (!empty($scoring_posts)) {
-            $counts['scoring'] = max($counts['scoring'], count($scoring_posts));
-        }
-    }
-
     return $counts;
 }
 }
@@ -3827,7 +3801,7 @@ function get_checker_kpis() {
 /**
  * Lấy các chỉ số KPI cho Maker theo đúng 6 trạng thái chuẩn:
  * draft -> scoring -> in_review -> rejected -> approved -> released
- * Đảm bảo 100% đồng bộ với các Asset hiện hành (không đếm version lịch sử đã bị ghi đè)
+ * Đảm bảo 100% đồng bộ với các Asset hiện hành trong Campaign được gán cho Maker (0 campaign -> tất cả = 0)
  */
 if (!function_exists('get_maker_kpis')) {
 function get_maker_kpis($makerId = 0) {
@@ -3841,6 +3815,8 @@ function get_maker_kpis($makerId = 0) {
         'total'     => 0
     ];
 
+    // Nguồn dữ liệu duy nhất: chỉ đếm các Asset hiện hành trong Campaign được phân quyền cho Maker.
+    // Tuyệt đối KHÔNG fallback đếm toàn bộ asset/version mồ côi hoặc của user khác khi chưa có campaign!
     if (function_exists('get_all_campaigns')) {
         $campaigns = get_all_campaigns('all');
         foreach ($campaigns as $camp) {
@@ -3856,56 +3832,6 @@ function get_maker_kpis($makerId = 0) {
                     $counts['total']++;
                 }
             }
-        }
-    }
-
-    if ($counts['total'] === 0 && pcs_is_wp() && function_exists('get_posts')) {
-        $all_assets = get_posts([
-            'post_type'      => ['asset', 'brand_asset'],
-            'post_status'    => 'publish',
-            'posts_per_page' => -1
-        ]);
-        foreach ($all_assets as $ast_post) {
-            $cur_ver_id = (int) get_post_meta($ast_post->ID, '_current_version_id', true);
-            $st = 'draft';
-            if ($cur_ver_id) {
-                $st = get_post_meta($cur_ver_id, '_status', true) ?: 'draft';
-                if ($st === 'scoring') {
-                    $ai_done = (int) get_post_meta($cur_ver_id, '_ai_completed', true);
-                    if ($ai_done === 1) {
-                        if (function_exists('pcs_transition_version_to_in_review')) {
-                            pcs_transition_version_to_in_review($cur_ver_id, $ast_post->ID);
-                        }
-                        $st = 'in_review';
-                    }
-                }
-            }
-            $st = str_replace([' ', '-'], '_', strtolower(trim($st)));
-            if ($st === 'awaiting_release' || $st === 'awaiting') $st = 'approved';
-            if (isset($counts[$st])) {
-                $counts[$st]++;
-            } else {
-                $counts['draft']++;
-            }
-            $counts['total']++;
-        }
-    }
-
-    // Đảm bảo số lượng scoring phản ánh trung thực toàn bộ asset versions đang chấm điểm AI
-    if (pcs_is_wp() && function_exists('get_posts')) {
-        $scoring_posts = get_posts([
-            'post_type'      => 'asset_version',
-            'post_status'    => ['publish', 'any'],
-            'posts_per_page' => -1,
-            'meta_query'     => [
-                [
-                    'key'   => '_status',
-                    'value' => 'scoring'
-                ]
-            ]
-        ]);
-        if (!empty($scoring_posts)) {
-            $counts['scoring'] = max($counts['scoring'], count($scoring_posts));
         }
     }
 
@@ -4648,6 +4574,7 @@ function get_admin_kpis() {
         'progress'         => 0,
         'in_progress'      => 0,
         'completed'        => 0,
+        'asset_draft'      => 0,
         'scoring'          => 0,
         'in_review'        => 0,
         'rejected'         => 0,
@@ -4657,7 +4584,9 @@ function get_admin_kpis() {
         'total'            => 0
     ];
 
-    // Source of truth: Aggregate by Campaign 3-state lifecycle for Admin Overview (Draft, In Progress, Completed)
+    // Source of truth: Aggregate strictly from published campaigns returned by get_all_campaigns('all').
+    // Campaign 3-state KPIs (draft / progress / completed) are kept strictly separate from asset-level counts
+    // so Draft campaigns are never double-counted with Draft assets, and 0 campaigns always yields 0 everywhere.
     if (function_exists('get_all_campaigns')) {
         $campaigns = get_all_campaigns('all');
         foreach ($campaigns as $camp) {
@@ -4676,7 +4605,9 @@ function get_admin_kpis() {
                 foreach ($camp['assets'] as $ast) {
                     $st = str_replace([' ', '-'], '_', strtolower(trim($ast['status'] ?? 'draft')));
                     if ($st === 'awaiting_release' || $st === 'awaiting') $st = 'approved';
-                    if (isset($counts[$st])) {
+                    if ($st === 'draft') {
+                        $counts['asset_draft']++;
+                    } elseif (isset($counts[$st])) {
                         $counts[$st]++;
                     }
                     if ($st === 'approved') {
@@ -4684,46 +4615,6 @@ function get_admin_kpis() {
                     }
                 }
             }
-        }
-    }
-
-    // Fallback: Neu chua co campaign data tu get_all_campaigns, dem truc tiep qua Campaign CPT
-    if ($counts['total'] === 0 && pcs_is_wp() && function_exists('get_posts')) {
-        $all_camps = get_posts([
-            'post_type'      => ['campaign', 'brand_campaign'],
-            'post_status'    => ['publish', 'draft', 'pending'],
-            'posts_per_page' => -1
-        ]);
-        foreach ($all_camps as $c_post) {
-            $st = get_post_meta($c_post->ID, '_status', true) ?: ($c_post->post_status === 'draft' ? 'draft' : 'draft');
-            $st = str_replace([' ', '-'], '_', strtolower(trim($st)));
-            if ($st === 'completed' || $st === 'complete' || $st === 'approved' || $st === 'released') {
-                $counts['completed']++;
-            } elseif ($st === 'draft') {
-                $counts['draft']++;
-            } else {
-                $counts['progress']++;
-                $counts['in_progress']++;
-            }
-            $counts['total']++;
-        }
-    }
-
-    // Đảm bảo số lượng scoring phản ánh trung thực toàn bộ asset versions đang chấm điểm AI
-    if (pcs_is_wp() && function_exists('get_posts')) {
-        $scoring_posts = get_posts([
-            'post_type'      => 'asset_version',
-            'post_status'    => ['publish', 'any'],
-            'posts_per_page' => -1,
-            'meta_query'     => [
-                [
-                    'key'   => '_status',
-                    'value' => 'scoring'
-                ]
-            ]
-        ]);
-        if (!empty($scoring_posts)) {
-            $counts['scoring'] = max($counts['scoring'], count($scoring_posts));
         }
     }
 
@@ -4772,8 +4663,25 @@ function get_admin_release_queue($filter = 'all') {
 
     $queue = [];
     foreach ($versions as $v_post) {
-        $vid = $v_post->ID;
+        $vid = (int) $v_post->ID;
         $aid = (int) get_post_meta($vid, '_asset_id', true);
+        if ($aid <= 0) {
+            continue; // Bỏ qua version mồ côi
+        }
+        $a_post = get_post($aid);
+        if (!$a_post || $a_post->post_status !== 'publish') {
+            continue; // Bỏ qua asset đã bị xóa / trash
+        }
+        $cur_ver_id = (int) get_post_meta($aid, '_current_version_id', true);
+        if ($cur_ver_id > 0 && $cur_ver_id !== $vid) {
+            continue; // Chỉ hiện phiên bản hiện hành
+        }
+        $cid = (int) get_post_meta($aid, '_campaign_id', true);
+        $c_post = $cid > 0 ? get_post($cid) : null;
+        if (!$c_post || $c_post->post_status !== 'publish') {
+            continue; // Bỏ qua campaign đã bị xóa / chưa publish
+        }
+
         $v_num = (int) get_post_meta($vid, '_version_number', true) ?: 1;
         $uploader_id = (int) get_post_meta($vid, '_uploaded_by', true) ?: (int) $v_post->post_author;
         $reviewer_id = (int) get_post_meta($vid, '_reviewed_by', true);
@@ -4781,44 +4689,30 @@ function get_admin_release_queue($filter = 'all') {
         $review_note = get_post_meta($vid, '_review_note', true) ?: '';
         $released_by = (int) get_post_meta($vid, '_released_by', true);
         $released_at = get_post_meta($vid, '_released_at', true);
-        $status = get_post_meta($vid, '_status', true) ?: 'approved';
+        $status = get_post_meta($vid, '_status', true) ?: '';
+        if (!in_array($status, ['approved', 'released'], true)) {
+            continue; // Chỉ nhận version đã được Checker ký duyệt (approved) hoặc đã release
+        }
         $file_url = get_post_meta($vid, '_file_url', true);
 
         // Asset info
-        $asset_title = 'Asset #' . $aid;
+        $asset_title = $a_post->post_title;
         $asset_type = 'Digital Asset · Marketing Material';
-        $cid = 0;
-        if ($aid) {
-            $a_post = get_post($aid);
-            if ($a_post) {
-                $asset_title = $a_post->post_title;
-                $cid = (int) get_post_meta($aid, '_campaign_id', true);
-            }
-        }
 
         // Campaign info
-        $campaign_title = '—';
-        $campaign_code = '';
-        $deadline_display = '—';
-        $deadline_raw = '';
+        $campaign_title = $c_post->post_title;
+        $campaign_code = get_post_meta($cid, '_campaign_code', true) ?: '';
+        $dl_info = function_exists('pcs_get_campaign_deadline_info') ? pcs_get_campaign_deadline_info($cid) : ['display' => '—', 'raw' => ''];
+        $deadline_display = $dl_info['display'];
+        $deadline_raw = $dl_info['raw'];
         $days_remaining = null;
         $due_soon = false;
-        if ($cid) {
-            $c_post = get_post($cid);
-            if ($c_post) {
-                $campaign_title = $c_post->post_title;
-                $campaign_code = get_post_meta($cid, '_campaign_code', true) ?: '';
-                $dl_info = function_exists('pcs_get_campaign_deadline_info') ? pcs_get_campaign_deadline_info($cid) : ['display' => '—', 'raw' => ''];
-                $deadline_display = $dl_info['display'];
-                $deadline_raw = $dl_info['raw'];
-                if ($deadline_raw) {
-                    $ts = pcs_parse_deadline_timestamp($deadline_raw);
-                    if ($ts) {
-                        $days_remaining = (int) ceil(($ts - time()) / 86400);
-                        if ($days_remaining <= 14) {
-                            $due_soon = true;
-                        }
-                    }
+        if ($deadline_raw) {
+            $ts = pcs_parse_deadline_timestamp($deadline_raw);
+            if ($ts) {
+                $days_remaining = (int) ceil(($ts - time()) / 86400);
+                if ($days_remaining <= 14) {
+                    $due_soon = true;
                 }
             }
         }
@@ -4954,26 +4848,22 @@ function get_admin_recently_released($limit = 3) {
 
     $items = [];
     foreach ($released as $v_post) {
-        $vid = $v_post->ID;
+        $vid = (int) $v_post->ID;
         $aid = (int) get_post_meta($vid, '_asset_id', true);
+        if ($aid <= 0) continue;
+        $a_post = get_post($aid);
+        if (!$a_post || $a_post->post_status !== 'publish') continue;
+        $cid = (int) get_post_meta($aid, '_campaign_id', true);
+        $c_post = $cid > 0 ? get_post($cid) : null;
+        if (!$c_post || $c_post->post_status !== 'publish') continue;
+
         $v_num = (int) get_post_meta($vid, '_version_number', true) ?: 1;
         $rel_by = (int) get_post_meta($vid, '_released_by', true);
         $rel_at = get_post_meta($vid, '_released_at', true);
         $file_url = get_post_meta($vid, '_file_url', true);
 
-        $asset_title = 'Asset #' . $aid;
-        $campaign_title = 'General Campaign';
-        if ($aid) {
-            $a_post = get_post($aid);
-            if ($a_post) {
-                $asset_title = $a_post->post_title;
-                $cid = (int) get_post_meta($aid, '_campaign_id', true);
-                if ($cid) {
-                    $c_post = get_post($cid);
-                    if ($c_post) $campaign_title = $c_post->post_title;
-                }
-            }
-        }
+        $asset_title = $a_post->post_title;
+        $campaign_title = $c_post->post_title;
 
         $rel_name = 'Tran Thi Khanh Huyen';
         if ($rel_by) {
@@ -5334,41 +5224,46 @@ function get_admin_final_review_data($target_version_id = 0, $target_asset_id = 
         }
     }
 
-    // 4. Tìm version mới nhất đang chờ release ('approved'), hoặc đã release, hoặc bất kỳ
+    // 4. Tìm version mới nhất đã được Checker ký duyệt ('approved'), hoặc đã 'released' (thuộc asset & campaign đang publish).
+    // Tuyệt đối KHÔNG lấy bừa version in_review / draft / rejected vào màn hình Final Review!
     if (!$ver_post) {
         $approved_vers = get_posts([
             'post_type'      => 'asset_version',
-            'post_status'    => ['publish', 'draft', 'pending', 'any'],
-            'posts_per_page' => 1,
+            'post_status'    => 'publish',
+            'posts_per_page' => 20,
             'orderby'        => 'ID',
             'order'          => 'DESC',
             'meta_key'       => '_status',
             'meta_value'     => 'approved'
         ]);
-        if (!empty($approved_vers)) {
-            $ver_post = $approved_vers[0];
-        } else {
+        foreach ($approved_vers as $cand) {
+            $caid = (int) get_post_meta($cand->ID, '_asset_id', true);
+            $cap  = $caid > 0 ? get_post($caid) : null;
+            $ccid = $cap ? (int) get_post_meta($caid, '_campaign_id', true) : 0;
+            $ccp  = $ccid > 0 ? get_post($ccid) : null;
+            if ($cap && $cap->post_status === 'publish' && $ccp && $ccp->post_status === 'publish') {
+                $ver_post = $cand;
+                break;
+            }
+        }
+        if (!$ver_post) {
             $released_vers = get_posts([
                 'post_type'      => 'asset_version',
-                'post_status'    => ['publish', 'draft', 'pending', 'any'],
-                'posts_per_page' => 1,
+                'post_status'    => 'publish',
+                'posts_per_page' => 20,
                 'orderby'        => 'ID',
                 'order'          => 'DESC',
                 'meta_key'       => '_status',
                 'meta_value'     => 'released'
             ]);
-            if (!empty($released_vers)) {
-                $ver_post = $released_vers[0];
-            } else {
-                $any_vers = get_posts([
-                    'post_type'      => 'asset_version',
-                    'post_status'    => ['publish', 'draft', 'pending', 'any'],
-                    'posts_per_page' => 1,
-                    'orderby'        => 'ID',
-                    'order'          => 'DESC'
-                ]);
-                if (!empty($any_vers)) {
-                    $ver_post = $any_vers[0];
+            foreach ($released_vers as $cand) {
+                $caid = (int) get_post_meta($cand->ID, '_asset_id', true);
+                $cap  = $caid > 0 ? get_post($caid) : null;
+                $ccid = $cap ? (int) get_post_meta($caid, '_campaign_id', true) : 0;
+                $ccp  = $ccid > 0 ? get_post($ccid) : null;
+                if ($cap && $cap->post_status === 'publish' && $ccp && $ccp->post_status === 'publish') {
+                    $ver_post = $cand;
+                    break;
                 }
             }
         }
@@ -5415,12 +5310,14 @@ function get_admin_final_review_data($target_version_id = 0, $target_asset_id = 
         }
     }
 
-    // Checker
-    $reviewer_id = (int) get_post_meta($vid, '_reviewed_by', true);
-    $reviewed_at = get_post_meta($vid, '_reviewed_at', true);
-    $checker_note = get_post_meta($vid, '_review_note', true) ?: '';
+    // Checker (CHỈ hiển thị thông tin ký duyệt khi version thực sự đã được Checker xử lý: approved / released / rejected)
+    $is_checker_approved = in_array($status, ['approved', 'released'], true);
+    $is_checker_reviewed = in_array($status, ['approved', 'released', 'rejected'], true);
+    $reviewer_id  = $is_checker_reviewed ? (int) get_post_meta($vid, '_reviewed_by', true) : 0;
+    $reviewed_at  = $is_checker_reviewed ? get_post_meta($vid, '_reviewed_at', true) : '';
+    $checker_note = $is_checker_reviewed ? (get_post_meta($vid, '_review_note', true) ?: '') : '';
     $checker_user = $reviewer_id ? get_userdata($reviewer_id) : null;
-    $checker_name = $checker_user ? $checker_user->display_name : '—';
+    $checker_name = $checker_user ? $checker_user->display_name : ($is_checker_reviewed ? 'Assigned Checker' : 'Pending Checker');
     $checker_initials = '—';
     if ($checker_user) {
         $parts = array_values(array_filter(explode(' ', trim($checker_name))));
@@ -5430,9 +5327,9 @@ function get_admin_final_review_data($target_version_id = 0, $target_asset_id = 
             $checker_initials = strtoupper(substr($parts[0], 0, 2));
         }
     }
-    if (!$reviewed_at) {
+    if ($is_checker_approved && !$reviewed_at) {
         $approved_log = get_posts([
-            'post_type'      => 'compliance_audit',
+            'post_type'      => 'audit_log',
             'post_status'    => ['publish', 'any'],
             'posts_per_page' => 1,
             'orderby'        => 'ID',
@@ -5444,13 +5341,9 @@ function get_admin_final_review_data($target_version_id = 0, $target_asset_id = 
         ]);
         if (!empty($approved_log)) {
             $reviewed_at = $approved_log[0]->post_date;
-        } elseif (!empty($ver_post->post_modified) && $ver_post->post_modified !== '0000-00-00 00:00:00' && $ver_post->post_modified !== $ver_post->post_date) {
-            $reviewed_at = $ver_post->post_modified;
-        } elseif (!empty($ver_post->post_date)) {
-            $reviewed_at = $ver_post->post_date;
         }
     }
-    $checker_reviewed_at = $reviewed_at ? date('d M Y, H:i \S\G\T', strtotime($reviewed_at)) : '—';
+    $checker_reviewed_at = ($is_checker_reviewed && $reviewed_at) ? date('d M Y, H:i \S\G\T', strtotime($reviewed_at)) : '—';
 
     // Admin Release Info
     $released_by = (int) get_post_meta($vid, '_released_by', true);
@@ -5509,8 +5402,8 @@ function get_admin_final_review_data($target_version_id = 0, $target_asset_id = 
         $overall_score = !empty($scores) ? min($scores) : 100;
         $overall_verdict = $has_fail ? 'FAIL' : ($has_needs_look ? 'NEEDS REVIEW' : 'PASS');
     } else {
-        $overall_score = 100;
-        $overall_verdict = 'PASS';
+        $overall_score = 0;
+        $overall_verdict = 'PENDING';
     }
 
     // Real Audit logs
@@ -5543,11 +5436,13 @@ function get_admin_final_review_data($target_version_id = 0, $target_asset_id = 
     $is_released = ($status === 'released');
 
     return [
-        'is_empty'           => false,
-        'version_id'         => $vid,
-        'version_num'        => $v_num,
-        'version_label'      => 'V' . $v_num,
-        'status'             => $status,
+        'is_empty'            => false,
+        'version_id'          => $vid,
+        'version_num'         => $v_num,
+        'version_label'       => 'V' . $v_num,
+        'status'              => $status,
+        'is_checker_approved' => $is_checker_approved,
+        'is_checker_reviewed' => $is_checker_reviewed,
         'status_label'       => ($status === 'released') ? 'Released' : (($status === 'approved') ? 'Approved' : (($status === 'in_review') ? 'In Review' : (($status === 'scoring') ? 'Scoring' : (($status === 'rejected') ? 'Rejected' : 'Draft')))),
         'is_awaiting_release'=> $is_awaiting_release,
         'is_released'        => $is_released,
@@ -7362,8 +7257,8 @@ function get_release_detail_screen_data($target_version_id = 0, $target_asset_id
         $overall_score = !empty($scores) ? min($scores) : 100;
         $overall_verdict = $has_fail ? 'FAIL' : ($has_needs_look ? 'NEEDS REVIEW' : 'PASS');
     } else {
-        $overall_score = 100;
-        $overall_verdict = 'PASS';
+        $overall_score = 0;
+        $overall_verdict = 'PENDING';
     }
 
     // Audit logs for this version

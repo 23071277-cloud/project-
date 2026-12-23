@@ -159,8 +159,8 @@ $awaitingReleaseCount = $approvedCount;
 $totalCampaigns       = count($campaigns);
 $totalQueue           = count($queue);
 
-// First awaiting release item for "Open Next Final Review" CTA
-$firstAwaitingItem = !empty($needsAttention) ? $needsAttention[0] : (!empty($queue) ? $queue[0] : null);
+// First awaiting release item for "Open Next Final Review" CTA (strictly Checker-approved versions only)
+$firstAwaitingItem = !empty($needsAttention) ? $needsAttention[0] : null;
 $firstAwaitingId = !empty($firstAwaitingItem) ? (int)$firstAwaitingItem['version_id'] : 0;
 $firstAwaitingAid = !empty($firstAwaitingItem) ? (int)($firstAwaitingItem['asset_id'] ?? 0) : 0;
 $firstAwaitingCid = !empty($firstAwaitingItem) ? (int)($firstAwaitingItem['campaign_id'] ?? 0) : 0;
@@ -2252,15 +2252,38 @@ $allCheckersList = function_exists('pcs_get_system_users_by_role') ? pcs_get_sys
 
                                                                                 <?php 
                                                                                     $assetCurVerId = (int)($asset['current_version_id'] ?? $asset['version_id'] ?? 0);
-                                                                                    $assetFinalReviewUrl = (function_exists('pcs_url') ? pcs_url('final-review-admin.php') : 'final-review-admin.php') . '?' . http_build_query([
-                                                                                        'version_id'  => $assetCurVerId,
-                                                                                        'asset_id'    => (int)($asset['id'] ?? 0),
-                                                                                        'campaign_id' => (int)($camp['id'] ?? 0)
-                                                                                    ]);
+                                                                                    $assetStNorm   = strtolower(trim((string)($asset['status'] ?? 'draft')));
+                                                                                    if ($assetStNorm === 'approved'):
+                                                                                        $assetFinalReviewUrl = (function_exists('pcs_url') ? pcs_url('final-review-admin.php') : 'final-review-admin.php') . '?' . http_build_query([
+                                                                                            'version_id'  => $assetCurVerId,
+                                                                                            'asset_id'    => (int)($asset['id'] ?? 0),
+                                                                                            'campaign_id' => (int)($camp['id'] ?? 0)
+                                                                                        ]);
                                                                                 ?>
-                                                                                <a href="<?= esc_url($assetFinalReviewUrl) ?>" class="btn-open-review-primary" title="Open Final Review" style="width: 104px; height: 32px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; border-radius: 6px; white-space: nowrap; flex-shrink: 0;">
-                                                                                    <span>Review &rarr;</span>
-                                                                                </a>
+                                                                                    <a href="<?= esc_url($assetFinalReviewUrl) ?>" class="btn-open-review-primary" title="Open Final Review" style="width: 104px; height: 32px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; border-radius: 6px; white-space: nowrap; flex-shrink: 0;">
+                                                                                        <span>Review &rarr;</span>
+                                                                                    </a>
+                                                                                <?php elseif ($assetStNorm === 'released'):
+                                                                                        $assetRelDetailUrl = (function_exists('pcs_url') ? pcs_url('release-detail.php') : 'release-detail.php') . '?' . http_build_query([
+                                                                                            'version_id'  => $assetCurVerId,
+                                                                                            'asset_id'    => (int)($asset['id'] ?? 0),
+                                                                                            'campaign_id' => (int)($camp['id'] ?? 0),
+                                                                                            'from'        => 'admin'
+                                                                                        ]);
+                                                                                ?>
+                                                                                    <a href="<?= esc_url($assetRelDetailUrl) ?>" class="btn-table-action" title="View Released Asset" style="width: 104px; height: 32px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; border-radius: 6px; white-space: nowrap; flex-shrink: 0;">
+                                                                                        <span>View Release</span>
+                                                                                    </a>
+                                                                                <?php else:
+                                                                                        $assetInspectUrl = (function_exists('pcs_url') ? pcs_url('detail-asset-admin.php') : 'detail-asset-admin.php') . '?' . http_build_query([
+                                                                                            'campaign_id' => (int)($camp['id'] ?? 0),
+                                                                                            'asset_id'    => (int)($asset['id'] ?? 0)
+                                                                                        ]);
+                                                                                ?>
+                                                                                    <a href="<?= esc_url($assetInspectUrl) ?>" class="btn-table-action" title="Awaiting Checker Approval" style="width: 104px; height: 32px; box-sizing: border-box; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; border-radius: 6px; white-space: nowrap; flex-shrink: 0;">
+                                                                                        <span>Inspect</span>
+                                                                                    </a>
+                                                                                <?php endif; ?>
                                                                             </div>
                                                                         </td>
                                                                     </tr>
