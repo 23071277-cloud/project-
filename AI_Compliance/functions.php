@@ -123,6 +123,11 @@ foreach ($backend_paths as $bpath) {
     }
 }
 
+// 2b. Nạp Enterprise Demo Data Seeder (tự động nạp data mẫu khi DB trống hoặc qua WP-Admin -> Demo Data Seeder)
+if (file_exists(__DIR__ . '/inc/demo-data-seeder.php')) {
+    require_once __DIR__ . '/inc/demo-data-seeder.php';
+}
+
 // 3. Khởi tạo PHP Session an toàn, KHÔNG BAO GIỜ gây session file deadlock trên Pantheon
 add_action('init', 'ai_compliance_init_session', 1);
 function ai_compliance_init_session() {
