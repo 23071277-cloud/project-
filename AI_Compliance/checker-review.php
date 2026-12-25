@@ -1304,6 +1304,67 @@ $compareScreenUrl = (function_exists('pcs_url') ? pcs_url('compare-version.php')
                             </div>
                         </div>
 
+                        <?php
+                            $chkTrace = is_array($reviewData['traceability'] ?? null) ? $reviewData['traceability'] : [];
+                            $chkDiff  = is_array($chkTrace['reproducibility_diff'] ?? null) ? $chkTrace['reproducibility_diff'] : null;
+                        ?>
+                        <?php if (!empty($chkTrace)): ?>
+                        <div style="margin: 0 20px 14px 20px; padding: 11px 13px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                                <span style="font-size: 10.5px; font-weight: 800; color: #373E8C; text-transform: uppercase; letter-spacing: 0.04em;">
+                                    AI Traceability &amp; Reproducibility (Run #<?= (int) ($chkTrace['run_count'] ?? 1) ?>)
+                                </span>
+                                <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #64748B;">
+                                    Exec: <?= esc_html((string) ($chkTrace['execution_id'] ?? '—')) ?>
+                                </span>
+                            </div>
+                            <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; font-size: 11px;">
+                                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 6px; padding: 6px 8px;">
+                                    <div style="color: #64748B; font-size: 9.5px; font-weight: 700; text-transform: uppercase;">Model &amp; Version</div>
+                                    <div style="color: #0F172A; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="<?= esc_attr(($chkTrace['model_name'] ?? '') . ' · ' . ($chkTrace['model_version'] ?? '')) ?>">
+                                        <?= esc_html((string) ($chkTrace['model_version'] ?? 'gemini-2.5-flash')) ?>
+                                    </div>
+                                </div>
+                                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 6px; padding: 6px 8px;">
+                                    <div style="color: #64748B; font-size: 9.5px; font-weight: 700; text-transform: uppercase;">Prompt Template</div>
+                                    <div style="color: #0F172A; font-weight: 700; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="<?= esc_attr((string) ($chkTrace['prompt_version'] ?? '')) ?>">
+                                        <?= esc_html((string) ($chkTrace['prompt_short'] ?? $chkTrace['prompt_version'] ?? 'BCA-UNIFIED-3P-v3.2')) ?>
+                                    </div>
+                                </div>
+                                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 6px; padding: 6px 8px;">
+                                    <div style="color: #64748B; font-size: 9.5px; font-weight: 700; text-transform: uppercase;">Guideline Version</div>
+                                    <div style="color: #0F172A; font-weight: 700; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="<?= esc_attr((string) ($chkTrace['guideline_version'] ?? '')) ?>">
+                                        <?= esc_html((string) ($chkTrace['guideline_version'] ?? 'GL-v1.0')) ?>
+                                    </div>
+                                </div>
+                                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 6px; padding: 6px 8px;">
+                                    <div style="color: #64748B; font-size: 9.5px; font-weight: 700; text-transform: uppercase;">Scoring Timestamp</div>
+                                    <div style="color: #0F172A; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                                        <?= esc_html((string) ($chkTrace['scoring_timestamp_display'] ?? '—')) ?>
+                                    </div>
+                                </div>
+                                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 6px; padding: 6px 8px;">
+                                    <div style="color: #64748B; font-size: 9.5px; font-weight: 700; text-transform: uppercase;">Retry Count</div>
+                                    <div style="color: <?= ((int) ($chkTrace['retry_count'] ?? 0) > 0) ? '#D97706' : '#15803D' ?>; font-weight: 700;">
+                                        <?= (int) ($chkTrace['retry_count'] ?? 0) ?> <?= ((int) ($chkTrace['retry_count'] ?? 0) === 1) ? 'retry' : 'retries' ?>
+                                    </div>
+                                </div>
+                                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 6px; padding: 6px 8px;">
+                                    <div style="color: #64748B; font-size: 9.5px; font-weight: 700; text-transform: uppercase;">Response ID</div>
+                                    <div style="color: #0F172A; font-weight: 700; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="<?= esc_attr((string) ($chkTrace['response_id'] ?? '')) ?>">
+                                        <?= esc_html((string) ($chkTrace['response_id'] ?? '—')) ?>
+                                    </div>
+                                </div>
+                            </div>
+                            <?php if (!empty($chkDiff['has_multiple_runs'])): ?>
+                            <div style="margin-top: 7px; padding: 6px 9px; border-radius: 6px; background: #FFFBEB; border: 1px solid #FDE68A; font-size: 11px; color: #92400E;">
+                                <strong>Re-score Attribution (Run #<?= (int) $chkDiff['prev_run_no'] ?> &rarr; #<?= (int) $chkDiff['curr_run_no'] ?>):</strong>
+                                <?= esc_html((string) ($chkDiff['root_cause'] ?? '')) ?>
+                            </div>
+                            <?php endif; ?>
+                        </div>
+                        <?php endif; ?>
+
                         <div class="criteria-list">
                             <?php if (!empty($checks)): ?>
                                 <?php foreach ($checks as $chk): 

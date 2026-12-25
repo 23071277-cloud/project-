@@ -2035,6 +2035,69 @@ $allCheckersList = function_exists('pcs_get_system_users_by_role') ? pcs_get_sys
                 </div>
             </section>
 
+            <?php
+                if (function_exists('pcs_ensure_override_analytics_demo_cases')) {
+                    pcs_ensure_override_analytics_demo_cases();
+                }
+                $aiGovSnap = function_exists('get_ai_override_analytics_data')
+                    ? get_ai_override_analytics_data(['days' => 'all', 'scope' => 'all'])
+                    : null;
+                $aiGovKpis = is_array($aiGovSnap) ? ($aiGovSnap['kpis'] ?? []) : [];
+                $aiAnalyticsUrl = function_exists('pcs_url') ? pcs_url('ai-override-analytics.php') : 'ai-override-analytics.php';
+            ?>
+            <?php if (!empty($aiGovKpis)): ?>
+            <section aria-label="AI Override and Model Governance Snapshot" style="background: linear-gradient(135deg, #FFFFFF 0%, #F8FAFF 100%); border: 1px solid #DDE3F8; border-radius: 14px; padding: 16px 20px; margin-bottom: 22px; box-shadow: 0 4px 14px rgba(55, 62, 140, 0.05);">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 12px;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <span style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #EEF2FF; color: #373E8C; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                            AI Override &amp; Model Governance
+                        </span>
+                        <span style="font-size: 12.5px; color: #475569;">
+                            Human-in-the-Loop quality calibration across <strong><?= (int) ($aiGovKpis['total_reviewed'] ?? 0) ?></strong> Checker-reviewed versions
+                            <?php if ((int) ($aiGovKpis['live_tested_versions'] ?? 0) > 0): ?>
+                                &middot; <strong><?= (int) $aiGovKpis['live_tested_versions'] ?></strong> live self-tested
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                    <a href="<?= esc_url($aiAnalyticsUrl) ?>" style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px; background: #373E8C; color: #FFFFFF; font-size: 12.5px; font-weight: 700; text-decoration: none; box-shadow: 0 2px 6px rgba(55, 62, 140, 0.2);">
+                        <span>Open AI Override Analytics</span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                    </a>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;">
+                    <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px 14px;">
+                        <div style="font-size: 11px; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.03em;">AI–Checker Disagreement</div>
+                        <div style="display: flex; align-items: baseline; gap: 8px; margin-top: 4px;">
+                            <span style="font-size: 20px; font-weight: 800; color: #1E293B;"><?= number_format((float) ($aiGovKpis['disagreement_rate'] ?? 0), 1) ?>%</span>
+                            <span style="font-size: 11.5px; color: #64748B;"><?= (int) ($aiGovKpis['disagreed_versions'] ?? 0) ?> / <?= (int) ($aiGovKpis['total_reviewed'] ?? 0) ?> versions</span>
+                        </div>
+                    </div>
+                    <div style="background: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 10px 14px;">
+                        <div style="font-size: 11px; font-weight: 700; color: #991B1B; text-transform: uppercase; letter-spacing: 0.03em;">AI PASS &rarr; Checker REJECT</div>
+                        <div style="display: flex; align-items: baseline; gap: 8px; margin-top: 4px;">
+                            <span style="font-size: 20px; font-weight: 800; color: #DC2626;"><?= (int) ($aiGovKpis['ai_pass_checker_reject'] ?? 0) ?></span>
+                            <span style="font-size: 11.5px; color: #991B1B;">Critical false negatives</span>
+                        </div>
+                    </div>
+                    <div style="background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px; padding: 10px 14px;">
+                        <div style="font-size: 11px; font-weight: 700; color: #92400E; text-transform: uppercase; letter-spacing: 0.03em;">AI FAIL &rarr; Checker APPROVE</div>
+                        <div style="display: flex; align-items: baseline; gap: 8px; margin-top: 4px;">
+                            <span style="font-size: 20px; font-weight: 800; color: #D97706;"><?= (int) ($aiGovKpis['ai_fail_checker_approve'] ?? 0) ?></span>
+                            <span style="font-size: 11.5px; color: #92400E;">False positives cleared</span>
+                        </div>
+                    </div>
+                    <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px 14px;">
+                        <div style="font-size: 11px; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.03em;">Rule Verdict Overrides</div>
+                        <div style="display: flex; align-items: baseline; gap: 8px; margin-top: 4px;">
+                            <span style="font-size: 20px; font-weight: 800; color: #373E8C;"><?= (int) ($aiGovKpis['criterion_overrides'] ?? 0) ?></span>
+                            <span style="font-size: 11.5px; color: #64748B;">Top: <?= esc_html((string) ($aiGovKpis['top_overridden_rule'] ?? '—')) ?></span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <?php endif; ?>
+
             <!-- Upper 2-Column Grid: Needs Attention + Campaigns -->
             <div class="upper-grid" id="campaigns-section">
                 

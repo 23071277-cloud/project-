@@ -1097,7 +1097,30 @@ $compareScreenUrl = $data['campaign_id'] ? add_query_arg([
                             <?php endif; ?>
                         </div>
 
-                        <div style="text-align: right; margin-top: 2px;">
+                        <?php
+                            $admTrace = is_array($data['traceability'] ?? null) ? $data['traceability'] : [];
+                            $admAnalyticsUrl = function_exists('pcs_url') ? pcs_url('ai-override-analytics.php') : 'ai-override-analytics.php';
+                        ?>
+                        <?php if (!empty($admTrace)): ?>
+                        <div style="margin-top: 10px; padding: 10px 12px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 9px; font-size: 11px;">
+                            <div style="font-size: 10px; font-weight: 800; color: #4E56A6; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px;">
+                                AI Execution Traceability (Run #<?php echo (int) ($admTrace['run_count'] ?? 1); ?>)
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; color: #334155;">
+                                <div><span style="color: #64748B;">Model:</span> <strong><?php echo esc_html((string) ($admTrace['model_version'] ?? 'gemini-2.5-flash')); ?></strong></div>
+                                <div><span style="color: #64748B;">Retries:</span> <strong><?php echo (int) ($admTrace['retry_count'] ?? 0); ?></strong></div>
+                                <div style="grid-column: span 2;"><span style="color: #64748B;">Prompt:</span> <code style="font-size: 10.5px; color: #1E293B;"><?php echo esc_html((string) ($admTrace['prompt_short'] ?? $admTrace['prompt_version'] ?? '—')); ?></code></div>
+                                <div style="grid-column: span 2;"><span style="color: #64748B;">Guideline:</span> <code style="font-size: 10.5px; color: #1E293B;"><?php echo esc_html((string) ($admTrace['guideline_version'] ?? '—')); ?></code></div>
+                                <div style="grid-column: span 2;"><span style="color: #64748B;">Timestamp:</span> <?php echo esc_html((string) ($admTrace['scoring_timestamp_display'] ?? '—')); ?></div>
+                                <div style="grid-column: span 2;"><span style="color: #64748B;">Response / Exec ID:</span> <code style="font-size: 10px; color: #475569;"><?php echo esc_html((string) ($admTrace['response_id'] ?? '—')); ?></code> &middot; <code style="font-size: 10px; color: #475569;"><?php echo esc_html((string) ($admTrace['execution_id'] ?? '—')); ?></code></div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
+                            <a href="<?php echo esc_url($admAnalyticsUrl); ?>" style="color: #373E8C; font-size: 11.5px; font-weight: 700; text-decoration: none;">
+                                AI Override Analytics &nearr;
+                            </a>
                             <a href="<?php echo esc_url($compareScreenUrl); ?>" style="color: #4E56A6; font-size: 12px; font-weight: 600; text-decoration: none;">
                                 Compare Version Differences &rarr;
                             </a>

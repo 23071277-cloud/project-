@@ -213,6 +213,17 @@ function ai_compliance_template_router($template) {
         }
     }
 
+    // Nếu request chứa ai-override-analytics hoặc ai-analytics, phục vụ trực tiếp ai-override-analytics.php
+    if (strpos($req_uri, 'ai-override-analytics') !== false || strpos($req_uri, 'override-analytics') !== false || strpos($req_uri, 'ai-analytics') !== false) {
+        $aoa_file = get_template_directory() . '/ai-override-analytics.php';
+        if (!file_exists($aoa_file)) {
+            $aoa_file = __DIR__ . '/ai-override-analytics.php';
+        }
+        if (file_exists($aoa_file)) {
+            return $aoa_file;
+        }
+    }
+
     // Nếu request chứa solution, phục vụ trực tiếp page-solution.php
     if (strpos($req_uri, 'solution') !== false) {
         $sol_file = get_template_directory() . '/page-solution.php';

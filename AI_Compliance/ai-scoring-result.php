@@ -1771,6 +1771,75 @@ if (!function_exists('pcs_render_score_status_icon')) {
             </div>
             <?php endif; ?>
 
+            <?php
+                $aiTrace = is_array($screenData['traceability'] ?? null) ? $screenData['traceability'] : [];
+                $aiDiff  = is_array($aiTrace['reproducibility_diff'] ?? null) ? $aiTrace['reproducibility_diff'] : null;
+            ?>
+            <?php if (!empty($aiTrace)): ?>
+            <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 12px; padding: 14px 18px; margin-bottom: 18px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; background: #EEF2FF; color: #3730A3; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;">
+                            AI Model Traceability &amp; Reproducibility
+                        </span>
+                        <span style="font-size: 11.5px; color: #64748B;">
+                            Run #<?= (int) ($aiTrace['run_count'] ?? 1) ?>
+                            <?php if (!empty($aiTrace['latency_ms'])): ?>
+                                &middot; <?= number_format((int) $aiTrace['latency_ms']) ?> ms
+                            <?php endif; ?>
+                            <?php if (!empty($aiTrace['cache_hit'])): ?>
+                                &middot; SHA-256 Deterministic Cache
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                    <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #475569;">
+                        Execution ID: <strong><?= esc_html((string) ($aiTrace['execution_id'] ?? '—')) ?></strong>
+                    </span>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;">
+                    <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 11px;">
+                        <div style="font-size: 10px; font-weight: 700; color: #64748B; text-transform: uppercase;">1. Model Name &amp; Version</div>
+                        <div style="font-size: 12px; font-weight: 700; color: #0F172A; margin-top: 2px;"><?= esc_html((string) ($aiTrace['model_name'] ?? 'Google Gemini Vision')) ?></div>
+                        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #4F46E5;"><?= esc_html((string) ($aiTrace['model_version'] ?? 'gemini-2.5-flash')) ?></div>
+                    </div>
+                    <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 11px;" title="<?= esc_attr((string) ($aiTrace['prompt_version'] ?? '')) ?>">
+                        <div style="font-size: 10px; font-weight: 700; color: #64748B; text-transform: uppercase;">2. Prompt Template Version</div>
+                        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 700; color: #0F172A; margin-top: 3px; word-break: break-word;"><?= esc_html((string) ($aiTrace['prompt_version'] ?? 'BCA-UNIFIED-3P-v3.2')) ?></div>
+                    </div>
+                    <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 11px;">
+                        <div style="font-size: 10px; font-weight: 700; color: #64748B; text-transform: uppercase;">3. Guideline Document Version</div>
+                        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 700; color: #0F172A; margin-top: 3px; word-break: break-word;"><?= esc_html((string) ($aiTrace['guideline_version'] ?? 'MAS-FSG03/G04-2024')) ?></div>
+                    </div>
+                    <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 11px;">
+                        <div style="font-size: 10px; font-weight: 700; color: #64748B; text-transform: uppercase;">4. Scoring Timestamp</div>
+                        <div style="font-size: 12px; font-weight: 700; color: #0F172A; margin-top: 3px;"><?= esc_html((string) ($aiTrace['scoring_timestamp_display'] ?? '—')) ?></div>
+                    </div>
+                    <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 11px;">
+                        <div style="font-size: 10px; font-weight: 700; color: #64748B; text-transform: uppercase;">5. Retry Count</div>
+                        <div style="font-size: 12px; font-weight: 700; color: <?= ((int) ($aiTrace['retry_count'] ?? 0) > 0) ? '#D97706' : '#15803D' ?>; margin-top: 3px;">
+                            <?= (int) ($aiTrace['retry_count'] ?? 0) ?> <?= ((int) ($aiTrace['retry_count'] ?? 0) === 1) ? 'failover retry' : 'retries' ?>
+                        </div>
+                    </div>
+                    <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 11px;">
+                        <div style="font-size: 10px; font-weight: 700; color: #64748B; text-transform: uppercase;">6. AI Response ID</div>
+                        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; color: #0F172A; margin-top: 3px; word-break: break-all;"><?= esc_html((string) ($aiTrace['response_id'] ?? '—')) ?></div>
+                    </div>
+                </div>
+
+                <?php if (!empty($aiDiff['has_multiple_runs'])): ?>
+                <div style="margin-top: 10px; padding: 10px 14px; border-radius: 8px; background: <?= !empty($aiDiff['verdict_changed']) ? '#FFFBEB' : '#EEF2FF' ?>; border: 1px solid <?= !empty($aiDiff['verdict_changed']) ? '#FDE68A' : '#C7D2FE' ?>; font-size: 12px; color: #1E293B; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                    <div>
+                        <strong>Reproducibility Comparison (Run #<?= (int) $aiDiff['prev_run_no'] ?> &rarr; Run #<?= (int) $aiDiff['curr_run_no'] ?>):</strong>
+                        <?= esc_html((string) ($aiDiff['prev_verdict'] ?? '')) ?> (<?= (int) ($aiDiff['prev_score'] ?? 0) ?>) &rarr;
+                        <strong><?= esc_html((string) ($aiDiff['curr_verdict'] ?? '')) ?> (<?= (int) ($aiDiff['curr_score'] ?? 0) ?>)</strong>
+                        &mdash; <?= esc_html((string) ($aiDiff['root_cause'] ?? '')) ?>
+                    </div>
+                </div>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
+
             <!-- BAND 01: Foreign Logos -->
             <div class="editorial-band-card editorial-band-white" id="band-foreign-logo">
                 <div class="band-score-col">

@@ -1336,13 +1336,16 @@ $allActivityUrl  = '?' . http_build_query(array_merge($_GET, ['mode' => 'all']))
                                         </div>
                                     </div>
 
+                                    <?php $vTrace = is_array($vEval['traceability'] ?? null) ? $vEval['traceability'] : []; ?>
                                     <div class="eval-summary-box">
                                         <div class="eval-box-label">AUTOMATED AI PRE-FLIGHT</div>
                                         <div class="eval-box-value">
                                             <span style="background: <?= $aiBg ?>; color: <?= $aiClass ?>; padding: 3px 8px; border-radius: 6px; font-weight: 800;">
                                                 <?= esc_html($aiVerd) ?> (<?= (int)$aiSc ?>%)
                                             </span>
-                                            <span style="font-size: 11px; color: #64748B;">Gemini 1.5 Compliance Engine</span>
+                                            <span style="font-size: 11px; color: #64748B;">
+                                                <?= esc_html(!empty($vTrace['model_version']) ? ($vTrace['model_name'] . ' · ' . $vTrace['model_version']) : 'Google Gemini Vision Engine') ?>
+                                            </span>
                                         </div>
                                     </div>
 
@@ -1363,6 +1366,18 @@ $allActivityUrl  = '?' . http_build_query(array_merge($_GET, ['mode' => 'all']))
                                         </div>
                                     </div>
                                 </div>
+
+                                <?php if (!empty($vTrace)): ?>
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 12px; margin-bottom: 14px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; font-size: 11px; color: #334155;">
+                                    <span style="font-weight: 800; color: #373E8C; text-transform: uppercase; font-size: 10px; letter-spacing: 0.04em;">AI Traceability:</span>
+                                    <span style="background: #FFFFFF; border: 1px solid #E2E8F0; padding: 2px 7px; border-radius: 5px;"><strong>Model:</strong> <?= esc_html((string) ($vTrace['model_version'] ?? 'gemini-2.5-flash')) ?></span>
+                                    <span style="background: #FFFFFF; border: 1px solid #E2E8F0; padding: 2px 7px; border-radius: 5px;" title="<?= esc_attr((string) ($vTrace['prompt_version'] ?? '')) ?>"><strong>Prompt:</strong> <?= esc_html((string) ($vTrace['prompt_short'] ?? $vTrace['prompt_version'] ?? '—')) ?></span>
+                                    <span style="background: #FFFFFF; border: 1px solid #E2E8F0; padding: 2px 7px; border-radius: 5px;"><strong>Guideline:</strong> <?= esc_html((string) ($vTrace['guideline_version'] ?? '—')) ?></span>
+                                    <span style="background: #FFFFFF; border: 1px solid #E2E8F0; padding: 2px 7px; border-radius: 5px;"><strong>Scored:</strong> <?= esc_html((string) ($vTrace['scoring_timestamp_display'] ?? '—')) ?></span>
+                                    <span style="background: #FFFFFF; border: 1px solid #E2E8F0; padding: 2px 7px; border-radius: 5px;"><strong>Retries:</strong> <?= (int) ($vTrace['retry_count'] ?? 0) ?></span>
+                                    <span style="background: #FFFFFF; border: 1px solid #E2E8F0; padding: 2px 7px; border-radius: 5px; font-family: monospace;"><strong>ID:</strong> <?= esc_html((string) ($vTrace['response_id'] ?? '—')) ?> / <?= esc_html((string) ($vTrace['execution_id'] ?? '—')) ?></span>
+                                </div>
+                                <?php endif; ?>
 
                                 <?php if (!empty($vEval['review_note'])): ?>
                                     <div style="background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 12px; color: #92400E; display: flex; align-items: flex-start; gap: 8px;">

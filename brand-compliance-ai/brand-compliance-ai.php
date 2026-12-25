@@ -42,6 +42,7 @@ if (file_exists(BCA_PLUGIN_DIR . 'includes/class-pcs-chat-assistant.php')) {
 class BrandComplianceAIAuditor {
 
     private static $instance = null;
+    public $last_call_retries = 0;
 
     public static function get_instance() {
         if (self::$instance === null) {
@@ -2743,6 +2744,7 @@ EOT;
      * (`thinkingConfig.thinkingBudget = 0`) and automatic zero-risk retry if a model rejects thinkingConfig.
      */
     public function call_gemini_fast($model_name, $api_key, array $base_payload, $timeout_sec = 15) {
+        $this->last_call_retries = 0;
         $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($model_name) . ':generateContent?key=' . urlencode($api_key);
         $payload  = $base_payload;
 
@@ -2772,6 +2774,7 @@ EOT;
                     set_transient($no_think_key, 1, DAY_IN_SECONDS);
                 }
                 unset($payload['generationConfig']['thinkingConfig']);
+                $this->last_call_retries++;
                 $res = wp_remote_post($endpoint, [
                     'headers'   => ['Content-Type' => 'application/json'],
                     'body'      => wp_json_encode($payload),
@@ -2872,18 +2875,36 @@ EOT;
 
         $approved_logos = get_option('bca_approved_logos', 'DBS, OCBC, UOB, Standard Chartered, HSBC, Citibank, PayNow, GrabPay, Visa, Mastercard, MariBank');
         $custom_rules   = get_option('bca_custom_guidelines', '');
+        $run_started_at = microtime(true);
+        $scoring_ts     = function_exists('current_time') ? current_time('mysql') : gmdate('Y-m-d H:i:s');
+
+        $system_prompt = $this->get_system_prompt($approved_logos, $custom_rules)
+            . "\n\nKeep reason, explanation, and verdict_summary concise (1-2 sentences each) while preserving full MAS accuracy and exact verbatim detected_text.";
+        $prompt_hash    = substr(hash('sha256', $system_prompt), 0, 8);
+        $prompt_version = 'MAS-Unified-v2.0 (sha256:' . $prompt_hash . ')';
 
         // SHA-256 content + rule cache: instant (<0.05s) on repeated identical uploads unless ?rescore=1
         $cache_key = 'bca_ua_' . substr(hash('sha256', $file_bytes . '|' . $approved_logos . '|' . $custom_rules), 0, 24);
         if (!$force_rescore && function_exists('get_transient')) {
             $cached = get_transient($cache_key);
             if (is_array($cached) && isset($cached['check_01_foreign_logos'])) {
+                $orig_trace = is_array($cached['_traceability'] ?? null) ? $cached['_traceability'] : [];
+                $cache_exec_id = 'exec_cache_' . gmdate('YmdHis') . '_' . substr(md5(uniqid((string) mt_rand(), true)), 0, 6);
+                $cached['_traceability'] = [
+                    'model_name'        => $orig_trace['model_name'] ?? BCA_DEFAULT_MODEL,
+                    'model_version'     => $orig_trace['model_version'] ?? ($orig_trace['model_name'] ?? BCA_DEFAULT_MODEL),
+                    'prompt_version'    => $orig_trace['prompt_version'] ?? $prompt_version,
+                    'scoring_timestamp' => $scoring_ts,
+                    'retry_count'       => 0,
+                    'response_id'       => $orig_trace['response_id'] ?? $cache_exec_id,
+                    'execution_id'      => $cache_exec_id,
+                    'latency_ms'        => max(1, (int) round((microtime(true) - $run_started_at) * 1000)),
+                    'cache_hit'         => true,
+                    'engine_mode'       => 'gemini_sha256_cache',
+                ];
                 return $cached;
             }
         }
-
-        $system_prompt = $this->get_system_prompt($approved_logos, $custom_rules)
-            . "\n\nKeep reason, explanation, and verdict_summary concise (1-2 sentences each) while preserving full MAS accuracy and exact verbatim detected_text.";
 
         $payload = [
             'systemInstruction' => [
@@ -2905,13 +2926,22 @@ EOT;
 
         $candidate_models = $this->get_prioritized_models();
         $deadline = microtime(true) + 22;
+        $total_retries = 0;
+        $attempt_index = 0;
 
         foreach ($candidate_models as $try_model) {
             $remaining = (int) floor($deadline - microtime(true));
             if ($remaining < 5) {
                 break;
             }
+            if ($attempt_index > 0) {
+                $total_retries++;
+            }
+            $attempt_index++;
+
             $response = $this->call_gemini_fast($try_model, $api_key, $payload, min(14, $remaining));
+            $total_retries += (int) $this->last_call_retries;
+
             if (is_wp_error($response)) {
                 continue;
             }
@@ -2929,6 +2959,29 @@ EOT;
             $parsed = json_decode($raw_text, true);
             if (is_array($parsed) && isset($parsed['check_01_foreign_logos'])) {
                 $this->remember_working_model($try_model);
+
+                $api_model_ver = !empty($data['modelVersion']) ? sanitize_text_field((string) $data['modelVersion']) : $try_model;
+                $api_resp_id   = !empty($data['responseId']) ? sanitize_text_field((string) $data['responseId']) : '';
+                if ($api_resp_id === '' && function_exists('wp_remote_retrieve_header')) {
+                    $hdr_id = (string) (wp_remote_retrieve_header($response, 'x-goog-request-id') ?: wp_remote_retrieve_header($response, 'x-request-id'));
+                    if ($hdr_id !== '') {
+                        $api_resp_id = sanitize_text_field($hdr_id);
+                    }
+                }
+                $exec_id = 'exec_' . gmdate('YmdHis') . '_' . substr(hash('sha256', $file_url . '|' . microtime(true) . '|' . mt_rand()), 0, 8);
+                $parsed['_traceability'] = [
+                    'model_name'        => $try_model,
+                    'model_version'     => $api_model_ver,
+                    'prompt_version'    => $prompt_version,
+                    'scoring_timestamp' => $scoring_ts,
+                    'retry_count'       => (int) $total_retries,
+                    'response_id'       => $api_resp_id !== '' ? $api_resp_id : $exec_id,
+                    'execution_id'      => $exec_id,
+                    'latency_ms'        => max(1, (int) round((microtime(true) - $run_started_at) * 1000)),
+                    'cache_hit'         => false,
+                    'engine_mode'       => 'gemini_vision_live',
+                ];
+
                 if (function_exists('set_transient')) {
                     set_transient($cache_key, $parsed, 6 * HOUR_IN_SECONDS);
                 }

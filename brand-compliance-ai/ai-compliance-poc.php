@@ -202,15 +202,29 @@ You must output strictly valid JSON matching this schema:
         ]
     ];
 
-    $api_res  = null;
-    $deadline = microtime( true ) + 16;
+    $api_res      = null;
+    $deadline     = microtime( true ) + 16;
+    $started_at   = microtime( true );
+    $scoring_ts   = function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' );
+    $prompt_hash  = substr( hash( 'sha256', $system_instructions ), 0, 8 );
+    $used_model   = $configured_model;
+    $retry_count  = 0;
+    $attempt_idx  = 0;
     foreach ($candidate_models as $try_model) {
         $remaining = (int) floor( $deadline - microtime( true ) );
         if ( $remaining < 4 ) {
             break;
         }
+        if ( $attempt_idx > 0 ) {
+            $retry_count++;
+        }
+        $attempt_idx++;
+        $used_model = $try_model;
         if ( $auditor && method_exists( $auditor, 'call_gemini_fast' ) ) {
             $api_res = $auditor->call_gemini_fast( $try_model, $api_key, $request_body, min( 12, $remaining ) );
+            if ( isset( $auditor->last_call_retries ) ) {
+                $retry_count += (int) $auditor->last_call_retries;
+            }
         } else {
             $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($try_model) . ':generateContent?key=' . urlencode($api_key);
             $api_res = wp_remote_post( $endpoint, [
@@ -251,6 +265,28 @@ You must output strictly valid JSON matching this schema:
     if ( ! is_array( $json_output ) || ! isset( $json_output['score'] ) ) {
         return false; // Fallback to heuristic
     }
+
+    $api_model_ver = ! empty( $decoded['modelVersion'] ) ? sanitize_text_field( (string) $decoded['modelVersion'] ) : $used_model;
+    $api_resp_id   = ! empty( $decoded['responseId'] ) ? sanitize_text_field( (string) $decoded['responseId'] ) : '';
+    if ( $api_resp_id === '' && function_exists( 'wp_remote_retrieve_header' ) ) {
+        $hdr_id = (string) ( wp_remote_retrieve_header( $api_res, 'x-goog-request-id' ) ?: wp_remote_retrieve_header( $api_res, 'x-request-id' ) );
+        if ( $hdr_id !== '' ) {
+            $api_resp_id = sanitize_text_field( $hdr_id );
+        }
+    }
+    $exec_id = 'exec_' . gmdate( 'YmdHis' ) . '_' . substr( hash( 'sha256', $file_url . '|' . $criterion . '|' . microtime( true ) ), 0, 8 );
+    $json_output['_traceability'] = [
+        'model_name'        => $used_model,
+        'model_version'     => $api_model_ver,
+        'prompt_version'    => $prompt_version . ' (sha256:' . $prompt_hash . ')',
+        'scoring_timestamp' => $scoring_ts,
+        'retry_count'       => (int) $retry_count,
+        'response_id'       => $api_resp_id !== '' ? $api_resp_id : $exec_id,
+        'execution_id'      => $exec_id,
+        'latency_ms'        => max( 1, (int) round( ( microtime( true ) - $started_at ) * 1000 ) ),
+        'cache_hit'         => false,
+        'engine_mode'       => 'gemini_single_criterion',
+    ];
 
     // Đảm bảo đầy đủ các key chuẩn hóa
     if ( empty( $json_output['regulatory_reference']['source_quote'] ) && ! empty( $json_output['regulatory_reference']['violation_clause'] ) ) {
