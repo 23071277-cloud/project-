@@ -8306,15 +8306,30 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     $is_revised_v = ($ver_num > 1);
 
     // =========================================================================
-    // REAL GEMINI AI SCORE RESOLUTION (NO FILENAME REGEX OR 95/88/94 FALLBACK)
+    // REAL GEMINI AI SCORE RESOLUTION (NO FABRICATED 3.8:1 OR COMPETITOR FALLBACK)
     // =========================================================================
-    $score_foreign   = isset($existing_checks['foreign_logo']['score']) ? (int) $existing_checks['foreign_logo']['score'] : 0;
-    $score_guideline = isset($existing_checks['guideline']['score'])    ? (int) $existing_checks['guideline']['score']    : 0;
-    $score_mas       = isset($existing_checks['mas_rule']['score'])     ? (int) $existing_checks['mas_rule']['score']     : 0;
+    $has_check_1 = isset($existing_checks['foreign_logo']);
+    $has_check_2 = isset($existing_checks['guideline']);
+    $has_check_3 = isset($existing_checks['mas_rule']);
+
+    $score_foreign   = $has_check_1 ? (int) $existing_checks['foreign_logo']['score'] : 0;
+    $score_guideline = $has_check_2 ? (int) $existing_checks['guideline']['score']    : 0;
+    $score_mas       = $has_check_3 ? (int) $existing_checks['mas_rule']['score']     : 0;
+
+    // If this campaign has its own uploaded Brand Guideline PDF, prioritize it as the Brand Guideline reference
+    if (!empty($guidelines_list) && !empty($guidelines_list[0]['url'])) {
+        $default_docs['guideline']['doc_name'] = !empty($guidelines_list[0]['name'])
+            ? $guidelines_list[0]['name']
+            : ('Campaign Brand Guideline (' . get_the_title($cid) . ')');
+        $default_docs['guideline']['section']  = 'Campaign-Specific Brand Guidelines';
+        $default_docs['guideline']['page_number'] = 1;
+        $default_docs['guideline']['pdf_url']  = $guidelines_list[0]['url'];
+        $default_docs['guideline']['quote']    = 'Evaluated against the campaign-specific guideline document uploaded for ' . get_the_title($cid) . '.';
+    }
 
     $quote_foreign = !empty($existing_checks['foreign_logo']['quote'])
         ? $existing_checks['foreign_logo']['quote']
-        : $default_docs['foreign_logo']['quote'];
+        : ($has_check_1 ? 'Evaluated against approved brand & partner trademark policy (Rule FL-01).' : $default_docs['foreign_logo']['quote']);
 
     $doc_name_1   = !empty($existing_checks['foreign_logo']['doc_name']) ? $existing_checks['foreign_logo']['doc_name'] : $default_docs['foreign_logo']['doc_name'];
     $sec_name_1   = !empty($existing_checks['foreign_logo']['section']) ? $existing_checks['foreign_logo']['section'] : $default_docs['foreign_logo']['section'];
@@ -8323,32 +8338,40 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     $raw_url_1    = !empty($existing_checks['foreign_logo']['source_url']) ? $existing_checks['foreign_logo']['source_url'] : $default_docs['foreign_logo']['pdf_url'];
     $source_url_1 = strtok($raw_url_1, '#') . '#page=' . $page_num_1;
 
-    if ($score_foreign <= 30) {
-        $finding_foreign = 'Unauthorized competitor bank marks or unapproved third-party emblems detected on the artwork (' . esc_html($file_name) . ').';
-        $location_foreign = !empty($existing_checks['foreign_logo']['marker_location']) 
+    if (!$has_check_1) {
+        $finding_foreign  = 'AI Foreign Logo assessment has not completed yet for this version (' . esc_html($file_name) . ').';
+        $location_foreign = 'Pending AI inspection.';
+        $analysis_foreign = 'No stored AI check record was found for Foreign Logos. Click "Re-score AI" to run a fresh Gemini Vision assessment.';
+        $m1_top = '24%';
+        $m1_left = '65%';
+        $m1_badge_text = 'Pending';
+        $m1_label = '1 Foreign Logo · Pending';
+    } elseif ($score_foreign <= 30) {
+        $finding_foreign = 'Unapproved third-party logo or external brand mark detected on the artwork (' . esc_html($file_name) . ').';
+        $location_foreign = !empty($existing_checks['foreign_logo']['marker_location'])
             ? $existing_checks['foreign_logo']['marker_location']
-            : 'Primary content area / Secondary header. Point of detection: Unapproved third-party mark present on artwork.';
-        $analysis_foreign = 'Severe breach of Rule FL-01 (Single Brand Standard): All creative collateral must exclusively feature authorized brand marks. Presence of competitor financial emblems dilutes brand exclusivity.';
+            : 'Primary brand mark area on artwork.';
+        $analysis_foreign = 'Breach of Rule FL-01: Creative collateral must only display authorized campaign brand and partner marks.';
         $m1_top = !empty($existing_checks['foreign_logo']['marker_top']) ? $existing_checks['foreign_logo']['marker_top'] : '24%';
         $m1_left = !empty($existing_checks['foreign_logo']['marker_left']) ? $existing_checks['foreign_logo']['marker_left'] : '65%';
         $m1_badge_text = 'Fail';
         $m1_label = '1 Foreign Logo Detected · Fail';
     } elseif ($score_foreign <= 70) {
-        $finding_foreign = 'Brand logo exclusion zone is encroached by surrounding graphics or typography clutter.';
+        $finding_foreign = 'Brand or partner mark requires human verification for authorization or clear-space compliance.';
         $location_foreign = !empty($existing_checks['foreign_logo']['marker_location'])
             ? $existing_checks['foreign_logo']['marker_location']
-            : 'Upper content margin area.';
-        $analysis_foreign = 'Fails Rule BG-02 in ' . esc_html($doc_name_1) . ': Clear space surrounding the logo is less than 120% of crest height, with adjacent typography encroaching on the exclusion zone.';
+            : 'Brand logo placement area.';
+        $analysis_foreign = 'Flagged for Checker review under ' . esc_html($doc_name_1) . ': Verify whether the visible brand or partner mark is cleared for this campaign.';
         $m1_top = !empty($existing_checks['foreign_logo']['marker_top']) ? $existing_checks['foreign_logo']['marker_top'] : '8%';
         $m1_left = !empty($existing_checks['foreign_logo']['marker_left']) ? $existing_checks['foreign_logo']['marker_left'] : '70%';
         $m1_badge_text = 'Needs Human Look';
-        $m1_label = '1 Logo Clear Space · Needs Look';
+        $m1_label = '1 Logo Check · Needs Look';
     } else {
-        $finding_foreign = 'Exclusive brand ownership confirmed. No competitor or unauthorized third-party marks detected.';
+        $finding_foreign = 'Exclusive brand ownership confirmed. No unauthorized third-party marks detected.';
         $location_foreign = !empty($existing_checks['foreign_logo']['marker_location'])
             ? $existing_checks['foreign_logo']['marker_location']
             : 'Upper header brand quadrant.';
-        $analysis_foreign = 'Fully compliant with Rule FL-01 & ' . esc_html($doc_name_1) . ': High-resolution vector brand crest maintains 120% clear space perimeter with zero third-party infringement.';
+        $analysis_foreign = 'Compliant with Rule FL-01 & ' . esc_html($doc_name_1) . ': No unauthorized third-party trademarks detected on the artwork.';
         $m1_top = !empty($existing_checks['foreign_logo']['marker_top']) ? $existing_checks['foreign_logo']['marker_top'] : '7%';
         $m1_left = !empty($existing_checks['foreign_logo']['marker_left']) ? $existing_checks['foreign_logo']['marker_left'] : '68%';
         $m1_badge_text = 'Pass';
@@ -8362,8 +8385,8 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
         $analysis_foreign = $existing_checks['foreign_logo']['analysis'];
     }
     $reason_foreign = (!empty($existing_checks['foreign_logo']['reason']) && !$is_vn_text($existing_checks['foreign_logo']['reason']))
-        ? $existing_checks['foreign_logo']['reason'] 
-        : ($finding_foreign . ' ' . $analysis_foreign);
+        ? $existing_checks['foreign_logo']['reason']
+        : ($finding_foreign === $analysis_foreign ? $finding_foreign : ($finding_foreign . ' ' . $analysis_foreign));
 
     // =========================================================================
     // CRITERION 2: BRAND & COMPLIANCE DOCUMENTS (Marker 2)
@@ -8379,22 +8402,30 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     $raw_url_2    = !empty($existing_checks['guideline']['source_url']) ? $existing_checks['guideline']['source_url'] : $default_docs['guideline']['pdf_url'];
     $source_url_2 = strtok($raw_url_2, '#') . '#page=' . $page_num_2;
 
-    if ($score_guideline <= 70) {
-        $finding_guideline = 'Headline text contrast against background fails minimum readability threshold or non-standard palette used.';
+    if (!$has_check_2) {
+        $finding_guideline  = 'AI Brand Guideline assessment has not completed yet for this version.';
+        $location_guideline = 'Pending AI inspection.';
+        $analysis_guideline = 'No stored AI check record was found for Brand Guidelines. Click "Re-score AI" to evaluate this artwork against the campaign brand guidelines.';
+        $m2_top = '42%';
+        $m2_left = '22%';
+        $m2_badge_text = 'Pending';
+        $m2_label = '2 Brand Identity · Pending';
+    } elseif ($score_guideline <= 70) {
+        $finding_guideline = 'Visual identity or brand guideline discrepancy detected for Checker review.';
         $location_guideline = !empty($existing_checks['guideline']['marker_location'])
             ? $existing_checks['guideline']['marker_location']
             : 'Visual Hero & Primary headline copy area.';
-        $analysis_guideline = 'Fails Rule BG-01 in ' . esc_html($doc_name_2) . ': Text contrast ratio is 3.8:1 (below WCAG AA minimum 4.5:1). Foreground typography on high-luminance background degrades legibility across mobile devices.';
+        $analysis_guideline = 'Deviation noted against ' . esc_html($doc_name_2) . ': Review color palette, typography hierarchy, and brand layout alignment for this campaign.';
         $m2_top = !empty($existing_checks['guideline']['marker_top']) ? $existing_checks['guideline']['marker_top'] : '42%';
         $m2_left = !empty($existing_checks['guideline']['marker_left']) ? $existing_checks['guideline']['marker_left'] : '22%';
         $m2_badge_text = ($score_guideline <= 30) ? 'Fail' : 'Needs Human Look';
         $m2_label = '2 Brand Identity · ' . $m2_badge_text;
     } else {
-        $finding_guideline = 'Color palette harmony and typography hierarchy adhere strictly to campaign brand standards.';
+        $finding_guideline = 'Color palette, contrast, and typography hierarchy conform to the applicable brand guidelines.';
         $location_guideline = !empty($existing_checks['guideline']['marker_location'])
             ? $existing_checks['guideline']['marker_location']
             : 'Visual Hero & Primary headline copy area.';
-        $analysis_guideline = '100% compliant with ' . esc_html($doc_name_2) . ': Color palette adheres to designated Navy Blue (#0A192F) and Gold (#D4AF37) with text contrast ratio of 5.2:1 (exceeding WCAG AA standards). Clear typography hierarchy preserved.';
+        $analysis_guideline = 'Compliant with ' . esc_html($doc_name_2) . ': Visual styling, typography hierarchy, and legibility meet campaign brand standards.';
         $m2_top = !empty($existing_checks['guideline']['marker_top']) ? $existing_checks['guideline']['marker_top'] : '45%';
         $m2_left = !empty($existing_checks['guideline']['marker_left']) ? $existing_checks['guideline']['marker_left'] : '16%';
         $m2_badge_text = 'Pass';
@@ -8409,7 +8440,7 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     }
     $reason_guideline = (!empty($existing_checks['guideline']['reason']) && !$is_vn_text($existing_checks['guideline']['reason']))
         ? $existing_checks['guideline']['reason']
-        : ($finding_guideline . ' ' . $analysis_guideline);
+        : ($finding_guideline === $analysis_guideline ? $finding_guideline : ($finding_guideline . ' ' . $analysis_guideline));
 
     // =========================================================================
     // CRITERION 3: MAS ADVERTISING RULES
@@ -8425,22 +8456,30 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     $raw_url_3    = !empty($existing_checks['mas_rule']['source_url']) ? $existing_checks['mas_rule']['source_url'] : $default_docs['mas_rule']['pdf_url'];
     $source_url_3 = strtok($raw_url_3, '#') . '#page=' . $page_num_3;
 
-    if ($score_mas <= 70) {
-        $finding_mas = 'Mandatory statutory financial risk warning missing pursuant to Singapore Monetary Authority (MAS) advertising regulations.';
+    if (!$has_check_3) {
+        $finding_mas  = 'AI MAS Advertising Rules assessment has not completed yet for this version.';
+        $location_mas = 'Pending AI inspection.';
+        $analysis_mas = 'No stored AI check record was found for MAS Advertising Rules. Click "Re-score AI" to run a fresh compliance check.';
+        $m3_top = '91%';
+        $m3_left = '8%';
+        $m3_badge_text = 'Pending';
+        $m3_label = 'MAS Disclaimer · Pending';
+    } elseif ($score_mas <= 70) {
+        $finding_mas = 'MAS regulatory disclosure or balanced-presentation issue detected for review.';
         $location_mas = !empty($existing_checks['mas_rule']['marker_location'])
             ? $existing_checks['mas_rule']['marker_location']
-            : 'Footer Statutory Disclaimer area.';
-        $analysis_mas = 'Severe breach of Rule MAS-01 & Singapore MAS Notice Section 5.2(b): Financial promotion features investment return claims without mandatory risk warning: \'Past performance is not indicative of future performance. Investments are subject to market risks.\'';
+            : 'Footer Statutory Disclaimer / Promotional Claim area.';
+        $analysis_mas = 'Flagged under ' . esc_html($doc_name_3) . ': Financial promotion claims must be balanced with prominent, legible risk warnings and applicable qualifying terms.';
         $m3_top = !empty($existing_checks['mas_rule']['marker_top']) ? $existing_checks['mas_rule']['marker_top'] : '91%';
         $m3_left = !empty($existing_checks['mas_rule']['marker_left']) ? $existing_checks['mas_rule']['marker_left'] : '8%';
         $m3_badge_text = ($score_mas <= 30) ? 'Fail' : 'Needs Human Look';
         $m3_label = 'MAS Disclaimer · ' . $m3_badge_text;
     } else {
-        $finding_mas = 'Advertising copy incorporates full statutory risk disclosures conforming to Monetary Authority of Singapore regulations (MAS Section 5.2b).';
+        $finding_mas = 'Advertising copy meets applicable Monetary Authority of Singapore (MAS) disclosure and fair-dealing requirements.';
         $location_mas = !empty($existing_checks['mas_rule']['marker_location'])
             ? $existing_checks['mas_rule']['marker_location']
             : 'Footer Statutory Bar of artwork.';
-        $analysis_mas = 'Fully compliant with Rule MAS-01 & ' . esc_html($doc_name_3) . ': Statutory risk disclosure is prominently displayed in the footer bar at 8.5pt font legibility, meeting all MAS visual parity and placement standards.';
+        $analysis_mas = 'Compliant with ' . esc_html($doc_name_3) . ': Promotional statements and required risk disclosures are presented clearly and prominently.';
         $m3_top = !empty($existing_checks['mas_rule']['marker_top']) ? $existing_checks['mas_rule']['marker_top'] : '91%';
         $m3_left = !empty($existing_checks['mas_rule']['marker_left']) ? $existing_checks['mas_rule']['marker_left'] : '8%';
         $m3_badge_text = 'Pass';
@@ -8455,7 +8494,7 @@ function get_ai_scoring_result_data($target_version_id = 0, $target_asset_id = 0
     }
     $reason_mas = (!empty($existing_checks['mas_rule']['reason']) && !$is_vn_text($existing_checks['mas_rule']['reason']))
         ? $existing_checks['mas_rule']['reason']
-        : ($finding_mas . ' ' . $analysis_mas);
+        : ($finding_mas === $analysis_mas ? $finding_mas : ($finding_mas . ' ' . $analysis_mas));
 
     $get_status_meta = function($sc) {
         if ($sc >= 71) {
@@ -8691,8 +8730,14 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
         $criteria = ['foreign_logo', 'guideline', 'mas_rule'];
         $results  = [];
 
-        $asset_id_for_ver = (int) get_post_meta($version_id, '_asset_id', true);
-        $camp_id_for_ver  = $asset_id_for_ver > 0 ? (int) get_post_meta($asset_id_for_ver, '_campaign_id', true) : 0;
+        // Resolve campaign ID so Gemini evaluates against this campaign's specific uploaded guidelines
+        $asset_id    = (int) get_post_meta($version_id, '_asset_id', true);
+        $campaign_id = (int) get_post_meta($version_id, '_campaign_id', true);
+        if (!$campaign_id && $asset_id > 0) {
+            $campaign_id = (int) get_post_meta($asset_id, '_campaign_id', true);
+        }
+        $asset_id_for_ver = $asset_id;
+        $camp_id_for_ver  = $campaign_id;
         $guideline_ver_info = function_exists('pcs_compute_guideline_version')
             ? pcs_compute_guideline_version($camp_id_for_ver)
             : ['version_label' => 'MAS-2025.09 · BG-v4.2 · FL-v4.0', 'hash' => 'std2026', 'doc_count' => 3];
@@ -8707,7 +8752,7 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
         $trace_meta = [
             'model_name'        => $configured_model,
             'model_version'     => $configured_model,
-            'prompt_version'    => 'MAS-Unified-v2.0',
+            'prompt_version'    => 'BCA-UNIFIED-3P-v3.2',
             'guideline_version' => $guideline_version_str,
             'scoring_timestamp' => $scoring_now_mysql,
             'retry_count'       => 0,
@@ -8721,12 +8766,12 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
         $prev_internal = function_exists('pcs_internal') ? pcs_internal(true) : false;
         try {
 
-        // Prefer unified single-call BrandComplianceAIAuditor (exact same MAS FSG-03/G04/G02 prompt as Audit Workspace)
+        // Prefer unified single-call BrandComplianceAIAuditor (exact same MAS FSG-03/G04/G02 prompt + campaign guidelines)
         $unified_attempted = false;
         $unified_report = null;
         if (class_exists('BrandComplianceAIAuditor') && method_exists('BrandComplianceAIAuditor', 'audit_file_url_unified')) {
             $unified_attempted = true;
-            $unified_res = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified($file_url, (bool) $force_rescore);
+            $unified_res = BrandComplianceAIAuditor::get_instance()->audit_file_url_unified($file_url, (bool) $force_rescore, $campaign_id);
             if (is_array($unified_res) && isset($unified_res['check_01_foreign_logos'])) {
                 if (!empty($unified_res['_traceability']) && is_array($unified_res['_traceability'])) {
                     $ut = $unified_res['_traceability'];
@@ -8744,6 +8789,7 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
                 $c1 = $unified_res['check_01_foreign_logos'] ?? [];
                 $c2 = $unified_res['check_02_brand_guidelines'] ?? [];
                 $c3 = $unified_res['check_03_mas_rules'] ?? [];
+                $cg_meta = $unified_res['_campaign_guideline_meta'] ?? null;
                 $vios = $c3['mas_violations'] ?? [];
                 $catalog = method_exists('BrandComplianceAIAuditor', 'get_mas_rule_catalog')
                     ? BrandComplianceAIAuditor::get_instance()->get_mas_rule_catalog()
@@ -8778,10 +8824,22 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
                     $mas_analysis .= ' — ' . $first_vio['explanation'];
                 }
 
-                update_post_meta($version_id, '_overall_verdict', sanitize_text_field($unified_res['overall_verdict'] ?? ''));
-                update_post_meta($version_id, '_overall_score', intval($unified_res['overall_score'] ?? 0));
-                update_post_meta($version_id, '_verdict_summary', sanitize_textarea_field($unified_res['verdict_summary'] ?? ''));
-                update_post_meta($version_id, '_human_checker_actions', wp_json_encode($unified_res['human_checker_actions'] ?? []));
+                $prev_meta_int = function_exists('pcs_internal') ? pcs_internal(true) : false;
+                try {
+                    update_post_meta($version_id, '_overall_verdict', sanitize_text_field($unified_res['overall_verdict'] ?? ''));
+                    update_post_meta($version_id, '_overall_score', intval($unified_res['overall_score'] ?? 0));
+                    update_post_meta($version_id, '_verdict_summary', sanitize_textarea_field($unified_res['verdict_summary'] ?? ''));
+                    update_post_meta($version_id, '_human_checker_actions', wp_json_encode($unified_res['human_checker_actions'] ?? []));
+                } finally {
+                    if (function_exists('pcs_internal')) {
+                        pcs_internal($prev_meta_int);
+                    }
+                }
+
+                $guide_doc_title = (!empty($cg_meta['name'])) ? $cg_meta['name'] : 'Corporate Visual Identity Specification Guidelines';
+                $guide_doc_sec   = (!empty($cg_meta['name'])) ? 'Campaign-Specific Brand Guidelines' : 'Section 2.1 - Core Palette and Visual Exclusion Clearances';
+                $guide_doc_page  = (!empty($cg_meta['name'])) ? 1 : 5;
+                $guide_doc_url   = (!empty($cg_meta['url'])) ? $cg_meta['url'] : '';
 
                 $unified_report = [
                     'foreign_logo' => [
@@ -8791,10 +8849,11 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
                         'analysis'     => $c1['reason'] ?? '',
                         'reason'       => $c1['reason'] ?? '',
                         'source_quote' => $c1['source_quote'] ?? '',
+                        'source_url'   => $guide_doc_url,
                         'regulatory_reference' => [
-                            'document'    => 'Standard Bank Brand Governance & Trademark Clearance Manual',
-                            'section'     => 'Section 3.4 - Intellectual Property & Third-Party Marks',
-                            'page_number' => 8,
+                            'document'    => (!empty($cg_meta['name'])) ? $cg_meta['name'] : 'Brand Governance & Trademark Clearance Manual',
+                            'section'     => (!empty($cg_meta['name'])) ? 'Campaign Brand & Partner Marks' : 'Section 3.4 - Intellectual Property & Third-Party Marks',
+                            'page_number' => (!empty($cg_meta['name'])) ? 1 : 8,
                             'page_context'=> ''
                         ]
                     ],
@@ -8805,10 +8864,11 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
                         'analysis'     => $c2['reason'] ?? '',
                         'reason'       => $c2['reason'] ?? '',
                         'source_quote' => $c2['source_quote'] ?? '',
+                        'source_url'   => $guide_doc_url,
                         'regulatory_reference' => [
-                            'document'    => 'Corporate Visual Identity Specification Guidelines',
-                            'section'     => 'Section 2.1 - Core Palette and Visual Exclusion Clearances',
-                            'page_number' => 5,
+                            'document'    => $guide_doc_title,
+                            'section'     => $guide_doc_sec,
+                            'page_number' => $guide_doc_page,
                             'page_context'=> ''
                         ]
                     ],
@@ -8939,58 +8999,60 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
                 }
             }
 
-            $was_overridden = ((string) get_post_meta($check_id, '_is_override', true) === '1');
-            $ai_verdict_norm = ($score >= 71) ? 'pass' : (($score >= 31) ? 'needs_look' : 'fail');
+            if ($check_id && !is_wp_error($check_id)) {
+                $was_overridden = ((string) get_post_meta($check_id, '_is_override', true) === '1');
+                $ai_verdict_norm = ($score >= 71) ? 'pass' : (($score >= 31) ? 'needs_look' : 'fail');
 
-            update_post_meta($check_id, '_version_id',          $version_id);
-            update_post_meta($check_id, '_criterion',           $criterion);
-            update_post_meta($check_id, '_rule',                $rule_code_val);
-            update_post_meta($check_id, '_ai_score',            $score);
-            update_post_meta($check_id, '_ai_verdict',          $ai_verdict_norm);
-            if (!$was_overridden || $force_rescore) {
-                update_post_meta($check_id, '_score',           $score);
-                update_post_meta($check_id, '_status',          $status);
-                update_post_meta($check_id, '_checker_type',    'ai');
-                if ($force_rescore && !$was_overridden) {
-                    update_post_meta($check_id, '_is_override', '0');
+                update_post_meta($check_id, '_version_id',          $version_id);
+                update_post_meta($check_id, '_criterion',           $criterion);
+                update_post_meta($check_id, '_rule',                $rule_code_val);
+                update_post_meta($check_id, '_ai_score',            $score);
+                update_post_meta($check_id, '_ai_verdict',          $ai_verdict_norm);
+                if (!$was_overridden || $force_rescore) {
+                    update_post_meta($check_id, '_score',           $score);
+                    update_post_meta($check_id, '_status',          $status);
+                    update_post_meta($check_id, '_checker_type',    'ai');
+                    if ($force_rescore && !$was_overridden) {
+                        update_post_meta($check_id, '_is_override', '0');
+                    }
                 }
-            }
-            update_post_meta($check_id, '_finding',             $finding);
-            update_post_meta($check_id, '_analysis',            $analysis);
-            update_post_meta($check_id, '_reason',              $reason);
-            update_post_meta($check_id, '_source_quote',        $source_quote);
-            update_post_meta($check_id, '_regulatory_doc',      $reg_doc);
-            update_post_meta($check_id, '_regulatory_section',  $reg_section);
-            update_post_meta($check_id, '_page_number',         $page_number);
-            update_post_meta($check_id, '_page_context',        $page_context);
-            if (!empty($data['source_url'])) {
-                update_post_meta($check_id, '_source_url', esc_url_raw($data['source_url']));
-            }
-            if (isset($data['mas_violations'])) {
-                update_post_meta($check_id, '_mas_violations', wp_json_encode($data['mas_violations']));
-            }
-            update_post_meta($check_id, '_evaluated_at',        $trace_meta['scoring_timestamp']);
-            update_post_meta($check_id, '_model_name',          $trace_meta['model_name']);
-            update_post_meta($check_id, '_model_version',       $trace_meta['model_version']);
-            update_post_meta($check_id, '_prompt_version',      $trace_meta['prompt_version']);
-            update_post_meta($check_id, '_guideline_version',   $trace_meta['guideline_version']);
-            update_post_meta($check_id, '_retry_count',         (int) $trace_meta['retry_count']);
-            update_post_meta($check_id, '_response_id',         $trace_meta['response_id']);
-            update_post_meta($check_id, '_execution_id',        $trace_meta['execution_id']);
+                update_post_meta($check_id, '_finding',             $finding);
+                update_post_meta($check_id, '_analysis',            $analysis);
+                update_post_meta($check_id, '_reason',              $reason);
+                update_post_meta($check_id, '_source_quote',        $source_quote);
+                update_post_meta($check_id, '_regulatory_doc',      $reg_doc);
+                update_post_meta($check_id, '_regulatory_section',  $reg_section);
+                update_post_meta($check_id, '_page_number',         $page_number);
+                update_post_meta($check_id, '_page_context',        $page_context);
+                if (!empty($data['source_url'])) {
+                    update_post_meta($check_id, '_source_url', esc_url_raw($data['source_url']));
+                }
+                if (isset($data['mas_violations'])) {
+                    update_post_meta($check_id, '_mas_violations', wp_json_encode($data['mas_violations']));
+                }
+                update_post_meta($check_id, '_evaluated_at',        $trace_meta['scoring_timestamp']);
+                update_post_meta($check_id, '_model_name',          $trace_meta['model_name']);
+                update_post_meta($check_id, '_model_version',       $trace_meta['model_version']);
+                update_post_meta($check_id, '_prompt_version',      $trace_meta['prompt_version']);
+                update_post_meta($check_id, '_guideline_version',   $trace_meta['guideline_version']);
+                update_post_meta($check_id, '_retry_count',         (int) $trace_meta['retry_count']);
+                update_post_meta($check_id, '_response_id',         $trace_meta['response_id']);
+                update_post_meta($check_id, '_execution_id',        $trace_meta['execution_id']);
 
-            if ($criterion === 'foreign_logo') {
-                update_post_meta($check_id, '_marker_top', ($score <= 30) ? '24%' : '7%');
-                update_post_meta($check_id, '_marker_left', ($score <= 30) ? '65%' : '68%');
-            } elseif ($criterion === 'guideline') {
-                update_post_meta($check_id, '_marker_top', ($score <= 70) ? '42%' : '45%');
-                update_post_meta($check_id, '_marker_left', ($score <= 70) ? '22%' : '16%');
-            } elseif ($criterion === 'mas_rule') {
-                update_post_meta($check_id, '_marker_top', '91%');
-                update_post_meta($check_id, '_marker_left', '8%');
-            }
+                if ($criterion === 'foreign_logo') {
+                    update_post_meta($check_id, '_marker_top', ($score <= 30) ? '24%' : '7%');
+                    update_post_meta($check_id, '_marker_left', ($score <= 30) ? '65%' : '68%');
+                } elseif ($criterion === 'guideline') {
+                    update_post_meta($check_id, '_marker_top', ($score <= 70) ? '42%' : '45%');
+                    update_post_meta($check_id, '_marker_left', ($score <= 70) ? '22%' : '16%');
+                } elseif ($criterion === 'mas_rule') {
+                    update_post_meta($check_id, '_marker_top', '91%');
+                    update_post_meta($check_id, '_marker_left', '8%');
+                }
 
-            if (!$was_overridden && function_exists('pcs_recompute_verdict')) {
-                pcs_recompute_verdict($check_id);
+                if (!$was_overridden && function_exists('pcs_recompute_verdict')) {
+                    pcs_recompute_verdict($check_id);
+                }
             }
 
             $results[$criterion] = [
@@ -9159,12 +9221,22 @@ if (!function_exists('pcs_run_ai_job_once')) {
         $asset_id   = (int) $asset_id;
         if ($version_id <= 0) return 'error';
 
-        // Đã chấm xong rồi thì chỉ cần đảm bảo trạng thái in_review
+        // Đã chấm xong rồi VÀ có ít nhất 1 check_result thực trong DB thì mới short-circuit
         if ((int) get_post_meta($version_id, '_ai_completed', true) === 1) {
-            if (function_exists('pcs_transition_version_to_in_review')) {
-                pcs_transition_version_to_in_review($version_id, $asset_id);
+            $saved_checks = get_posts([
+                'post_type'      => 'check_result',
+                'post_status'    => 'any',
+                'posts_per_page' => 1,
+                'fields'         => 'ids',
+                'meta_key'       => '_version_id',
+                'meta_value'     => (string) $version_id
+            ]);
+            if (!empty($saved_checks)) {
+                if (function_exists('pcs_transition_version_to_in_review')) {
+                    pcs_transition_version_to_in_review($version_id, $asset_id);
+                }
+                return 'done';
             }
-            return 'done';
         }
 
         // 1. Per-version lock (chống chạy trùng cho cùng 1 version)
