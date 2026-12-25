@@ -166,40 +166,18 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
         /* Hero Header */
         .aoa-hero {
             display: flex;
-            align-items: flex-start;
+            align-items: center;
             justify-content: space-between;
             gap: 20px;
             flex-wrap: wrap;
-            margin-bottom: 20px;
-        }
-        .aoa-eyebrow {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 11px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: #373E8C;
-            background: #EEF2FF;
-            border: 1px solid #C7D2FE;
-            padding: 4px 11px;
-            border-radius: 999px;
-            margin-bottom: 10px;
+            margin-bottom: 18px;
         }
         .aoa-title {
-            font-size: 28px;
+            font-size: 26px;
             font-weight: 800;
             color: #161B2E;
             letter-spacing: -0.02em;
             line-height: 1.2;
-        }
-        .aoa-subtitle {
-            margin-top: 6px;
-            font-size: 14px;
-            color: #475569;
-            max-width: 780px;
-            line-height: 1.55;
         }
         .aoa-hero-actions {
             display: flex;
@@ -289,15 +267,15 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
         }
         .aoa-dot-live { width: 8px; height: 8px; border-radius: 50%; background: #10B981; display: inline-block; }
 
-        /* 5 KPI Strip */
+        /* 4 KPI Strip */
         .aoa-kpi-grid {
             display: grid;
-            grid-template-columns: repeat(5, minmax(0, 1fr));
-            gap: 16px;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 18px;
             margin-bottom: 22px;
         }
-        @media (max-width: 1180px) { .aoa-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-        @media (max-width: 720px) { .aoa-kpi-grid { grid-template-columns: 1fr; } }
+        @media (max-width: 1080px) { .aoa-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 640px) { .aoa-kpi-grid { grid-template-columns: 1fr; } }
 
         .aoa-kpi-card {
             background: #FFFFFF;
@@ -361,13 +339,14 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
         /* Section Cards & 2-Column Grids */
         .aoa-grid-2col {
             display: grid;
-            grid-template-columns: 1.55fr 1fr;
+            grid-template-columns: 1.65fr 1fr;
             gap: 20px;
             margin-bottom: 22px;
+            align-items: stretch;
         }
         .aoa-grid-diag {
             display: grid;
-            grid-template-columns: 0.95fr 1.35fr;
+            grid-template-columns: 0.98fr 1.32fr;
             gap: 20px;
             margin-bottom: 24px;
         }
@@ -381,24 +360,21 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             border-radius: 16px;
             padding: 20px 22px;
             box-shadow: 0 1px 3px rgba(15, 23, 42, 0.02);
+            display: flex;
+            flex-direction: column;
         }
         .aoa-card-header {
             display: flex;
-            align-items: flex-start;
+            align-items: center;
             justify-content: space-between;
             gap: 12px;
-            margin-bottom: 16px;
+            margin-bottom: 14px;
             flex-wrap: wrap;
         }
         .aoa-card-title {
             font-size: 16px;
             font-weight: 800;
             color: #161B2E;
-        }
-        .aoa-card-desc {
-            font-size: 12.5px;
-            color: #64748B;
-            margin-top: 3px;
         }
 
         /* Time-Series Chart */
@@ -415,26 +391,31 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
         .aoa-legend-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
         .aoa-timeline-wrap {
-            margin-top: 10px;
-            padding-top: 12px;
+            margin-top: 4px;
+            padding-top: 14px;
             border-top: 1px solid #F1F5F9;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow-x: auto;
+            overflow-y: hidden;
         }
         .aoa-bars-stage {
+            margin-top: auto;
             display: grid;
             grid-auto-flow: column;
-            grid-auto-columns: minmax(48px, 1fr);
-            gap: 12px;
+            grid-auto-columns: minmax(56px, 1fr);
+            gap: 14px;
             align-items: end;
-            height: 220px;
-            padding: 22px 8px 8px;
-            overflow-x: auto;
-            background: linear-gradient(to bottom, #F8FAFC 1px, transparent 1px) 0 0 / 100% 25%;
+            min-height: 270px;
+            height: auto;
+            padding: 16px 12px 12px;
+            background: linear-gradient(to bottom, #F1F5F9 1px, transparent 1px) 0 0 / 100% 25%;
         }
         .aoa-bar-col {
             display: flex;
             flex-direction: column;
             align-items: center;
-            height: 100%;
             justify-content: flex-end;
             gap: 6px;
             position: relative;
@@ -444,7 +425,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             font-weight: 800;
             color: #373E8C;
             background: #EEF2FF;
-            padding: 1px 6px;
+            padding: 2px 6px;
             border-radius: 6px;
         }
         .aoa-bar-rate.is-zero {
@@ -452,13 +433,13 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             background: #ECFDF5;
         }
         .aoa-bar-stack {
-            width: 30px;
+            width: 34px;
             border-radius: 7px 7px 3px 3px;
             overflow: hidden;
             display: flex;
             flex-direction: column-reverse;
             background: #F1F5F9;
-            min-height: 8px;
+            min-height: 10px;
             box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04);
         }
         .seg-aligned   { background: #10B981; }
@@ -535,13 +516,47 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             border-collapse: separate;
             border-spacing: 8px;
         }
+        .aoa-matrix-axis-top {
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            color: #373E8C;
+            background: #EEF2FF;
+            border: 1px solid #C7D2FE;
+            border-radius: 8px;
+            padding: 6px 10px;
+            text-align: center;
+        }
+        .aoa-matrix-axis-left {
+            width: 34px;
+            background: #EEF2FF;
+            border: 1px solid #C7D2FE;
+            border-radius: 10px;
+            text-align: center;
+            vertical-align: middle;
+            padding: 8px 4px;
+        }
+        .aoa-matrix-axis-left span {
+            display: inline-block;
+            writing-mode: vertical-rl;
+            transform: rotate(180deg);
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.16em;
+            color: #373E8C;
+        }
         .aoa-matrix-th {
             font-size: 11px;
             font-weight: 800;
             text-transform: uppercase;
             letter-spacing: 0.05em;
-            color: #475569;
-            padding: 6px 8px;
+            color: #334155;
+            background: #F8FAFC;
+            border: 1px solid #E2E8F0;
+            border-radius: 8px;
+            padding: 7px 8px;
             text-align: center;
         }
         .aoa-matrix-row-lbl {
@@ -552,7 +567,8 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             background: #F8FAFC;
             border: 1px solid #E2E8F0;
             border-radius: 10px;
-            width: 132px;
+            width: 112px;
+            text-align: center;
         }
         .aoa-matrix-cell {
             padding: 14px 12px;
@@ -765,17 +781,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
     <main class="aoa-main">
         <!-- 1. HERO -->
         <div class="aoa-hero">
-            <div>
-                <div class="aoa-eyebrow">
-                    <span>HUMAN-IN-THE-LOOP AI GOVERNANCE</span>
-                    <span>•</span>
-                    <span>MODEL QA &amp; REPRODUCIBILITY</span>
-                </div>
-                <h1 class="aoa-title">AI Override &amp; Disagreement Analytics</h1>
-                <p class="aoa-subtitle">
-                    Continuously evaluates Gemini Multimodal AI quality against human Compliance Checker decisions — tracking false negatives (<strong>AI PASS &rarr; Checker REJECT</strong>), false positives (<strong>AI FAIL &rarr; Checker APPROVE</strong>), rule-level override patterns, and 6-field execution traceability.
-                </p>
-            </div>
+            <h1 class="aoa-title">AI Override Analytics</h1>
             <div class="aoa-hero-actions">
                 <a href="<?= esc_url($adminDashUrl) ?>" class="aoa-btn">&larr; Admin Dashboard</a>
                 <a href="<?= esc_url($auditLogUrl . '?mode=all') ?>" class="aoa-btn">Immutable Audit Log</a>
@@ -790,7 +796,6 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
         <div class="aoa-filter-bar">
             <form method="get" action="<?= esc_url($selfBaseUrl) ?>" class="aoa-filter-form">
                 <div class="aoa-filter-group">
-                    <span class="aoa-filter-label">Window:</span>
                     <select name="days" class="aoa-select" onchange="this.form.submit()">
                         <option value="all" <?= $daysFilter === 'all' ? 'selected' : '' ?>>All Time</option>
                         <option value="7" <?= $daysFilter === '7' ? 'selected' : '' ?>>Last 7 Days</option>
@@ -832,60 +837,49 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             </div>
         </div>
 
-        <!-- 3. 5 EXECUTIVE KPI CARDS -->
+        <!-- 3. 4 EXECUTIVE KPI CARDS -->
         <section class="aoa-kpi-grid">
             <div class="aoa-kpi-card" onclick="filterCaseTable('ALL', 'All Disagreements & Overrides')">
                 <div class="aoa-kpi-top">
-                    <span class="aoa-kpi-label">AI–Checker Disagreement</span>
+                    <span class="aoa-kpi-label">Disagreement</span>
                     <span class="aoa-kpi-tag tag-indigo"><?= number_format($agreementRate, 1) ?>% Aligned</span>
                 </div>
                 <div class="aoa-kpi-val val-indigo"><?= number_format($disagreementRate, 1) ?>%</div>
                 <div class="aoa-kpi-sub">
-                    <strong><?= (int) ($kpis['disagreed_versions'] ?? 0) ?></strong> of <strong><?= $totalReviewed ?></strong> human-reviewed versions diverged from AI baseline.
+                    <strong><?= (int) ($kpis['disagreed_versions'] ?? 0) ?></strong> of <strong><?= $totalReviewed ?></strong> reviewed versions diverged from AI.
                 </div>
             </div>
 
-            <div class="aoa-kpi-card" onclick="filterCaseTable('TYPE:AI_PASS_CHECKER_REJECT', 'AI PASS → Checker REJECT (False Negatives)')">
+            <div class="aoa-kpi-card" onclick="filterCaseTable('TYPE:AI_PASS_CHECKER_REJECT', 'False Negative (AI PASS → Checker REJECT)')">
                 <div class="aoa-kpi-top">
-                    <span class="aoa-kpi-label">AI PASS &rarr; Checker REJECT</span>
-                    <span class="aoa-kpi-tag tag-rose">False Negative</span>
+                    <span class="aoa-kpi-label">False Negative</span>
+                    <span class="aoa-kpi-tag tag-rose">AI Pass &rarr; Reject</span>
                 </div>
                 <div class="aoa-kpi-val val-rose"><?= $passToRejectCount ?></div>
                 <div class="aoa-kpi-sub">
-                    Critical regulatory misses caught by Checker despite AI scoring PASS (&ge;71).
+                    Violations missed by AI (&ge;71) and rejected by Checker.
                 </div>
             </div>
 
-            <div class="aoa-kpi-card" onclick="filterCaseTable('TYPE:AI_FAIL_CHECKER_APPROVE', 'AI FAIL → Checker APPROVE (False Positives)')">
+            <div class="aoa-kpi-card" onclick="filterCaseTable('TYPE:AI_FAIL_CHECKER_APPROVE', 'False Positive (AI FAIL → Checker APPROVE)')">
                 <div class="aoa-kpi-top">
-                    <span class="aoa-kpi-label">AI FAIL &rarr; Checker APPROVE</span>
-                    <span class="aoa-kpi-tag tag-amber">False Positive</span>
+                    <span class="aoa-kpi-label">False Positive</span>
+                    <span class="aoa-kpi-tag tag-amber">AI Fail &rarr; Approve</span>
                 </div>
                 <div class="aoa-kpi-val val-amber"><?= $failToApproveCount ?></div>
                 <div class="aoa-kpi-sub">
-                    Over-flagged creatives cleared by Checker (authorized partners / approved exceptions).
-                </div>
-            </div>
-
-            <div class="aoa-kpi-card" onclick="filterCaseTable('TYPE:CRITERION_OVERRIDE', 'Direct Rule-Level Criterion Overrides')">
-                <div class="aoa-kpi-top">
-                    <span class="aoa-kpi-label">Rule-Level Overrides</span>
-                    <span class="aoa-kpi-tag tag-slate"><?= number_format((float) ($kpis['criterion_override_rate'] ?? 0), 1) ?>% of checks</span>
-                </div>
-                <div class="aoa-kpi-val"><?= $criterionOverrides ?></div>
-                <div class="aoa-kpi-sub">
-                    <strong><?= $relaxedOverrides ?></strong> relaxed (Fail&rarr;Pass) · <strong><?= $tightenedOverrides ?></strong> tightened (Pass&rarr;Fail).
+                    Over-flagged by AI (&le;30) and cleared by Checker.
                 </div>
             </div>
 
             <div class="aoa-kpi-card" onclick="switchLedgerTab('trace')">
                 <div class="aoa-kpi-top">
-                    <span class="aoa-kpi-label">Most Overridden &amp; Traceability</span>
-                    <span class="aoa-kpi-tag tag-emerald">100% Traced</span>
+                    <span class="aoa-kpi-label">Most Overridden</span>
+                    <span class="aoa-kpi-tag tag-emerald"><?= $topRuleCount ?> overrides</span>
                 </div>
-                <div class="aoa-kpi-val" style="font-size: 20px; line-height: 1.35; color: #161B2E;"><?= esc_html($topRuleName) ?></div>
+                <div class="aoa-kpi-val" style="font-size: 22px; line-height: 1.3; color: #161B2E;"><?= esc_html($topRuleName) ?></div>
                 <div class="aoa-kpi-sub">
-                    <strong><?= $topRuleCount ?></strong> overrides on top rule · <strong><?= $multiRunCount ?></strong> multi-run reproducibility diffs logged.
+                    <strong><?= $criterionOverrides ?></strong> total rule overrides · <strong><?= $multiRunCount ?></strong> re-scored diffs logged.
                 </div>
             </div>
         </section>
@@ -895,13 +889,10 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             <!-- Left: Time-Series Disagreement Chart -->
             <div class="aoa-card">
                 <div class="aoa-card-header">
-                    <div>
-                        <h2 class="aoa-card-title">AI–Checker Disagreement &amp; Override Trend Over Time</h2>
-                        <p class="aoa-card-desc">Chronological breakdown of human review decisions vs. AI baseline verdicts and daily disagreement rate (%).</p>
-                    </div>
+                    <h2 class="aoa-card-title">Override Over Time</h2>
                     <div class="aoa-chart-legend">
-                        <span class="aoa-legend-item"><span class="aoa-legend-swatch seg-pass-rej"></span>AI Pass &rarr; Reject</span>
-                        <span class="aoa-legend-item"><span class="aoa-legend-swatch seg-fail-appr"></span>AI Fail &rarr; Approve</span>
+                        <span class="aoa-legend-item"><span class="aoa-legend-swatch seg-pass-rej"></span>False Negative</span>
+                        <span class="aoa-legend-item"><span class="aoa-legend-swatch seg-fail-appr"></span>False Positive</span>
                         <span class="aoa-legend-item"><span class="aoa-legend-swatch seg-rule-ovr"></span>Rule Override</span>
                         <span class="aoa-legend-item"><span class="aoa-legend-swatch seg-aligned"></span>Aligned</span>
                     </div>
@@ -923,7 +914,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
                         <div class="aoa-bars-stage">
                             <?php foreach ($timeline as $tb):
                                 $revCnt  = (int) $tb['reviewed'];
-                                $totalPx = max(18, (int) round(($revCnt / $maxBucketTotal) * 145));
+                                $totalPx = max(24, (int) round(($revCnt / $maxBucketTotal) * 180));
                                 $pRej    = (int) $tb['pass_to_reject'];
                                 $fApp    = (int) $tb['fail_to_approve'];
                                 $rOvr    = (int) $tb['rule_overrides'];
@@ -935,7 +926,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
                                 $hRuleOvr = $revCnt > 0 ? round(($rOvr / $revCnt) * $totalPx) : 0;
                                 $hAligned = max(0, $totalPx - $hPassRej - $hFailApp - $hRuleOvr);
                                 $tip = sprintf(
-                                    '%s: %d reviewed (%d Aligned, %d AI Pass→Reject, %d AI Fail→Approve, %d Rule Override) · %.1f%% disagreement',
+                                    '%s: %d reviewed (%d Aligned, %d False Negative, %d False Positive, %d Rule Override) · %.1f%% disagreement',
                                     $tb['label'], $revCnt, $algn, $pRej, $fApp, $rOvr, $dRate
                                 );
                             ?>
@@ -959,10 +950,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             <!-- Right: Overrides by Compliance Rule -->
             <div class="aoa-card">
                 <div class="aoa-card-header">
-                    <div>
-                        <h2 class="aoa-card-title">Overrides by Compliance Rule</h2>
-                        <p class="aoa-card-desc">Frequency and direction of human corrections per regulatory pillar.</p>
-                    </div>
+                    <h2 class="aoa-card-title">Overrides by Compliance Rule</h2>
                 </div>
 
                 <div class="aoa-rule-list">
@@ -971,8 +959,10 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
                         $ovr = (int) $rb['overrides'];
                         $rel = (int) $rb['relaxed'];
                         $tig = (int) $rb['tightened'];
+                        $alignedCnt = max(0, (int) $rb['total'] - $ovr);
                         $relPct = round(($rel / $tot) * 100, 1);
                         $tigPct = round(($tig / $tot) * 100, 1);
+                        $alignedPct = max(0, round(100 - $tigPct - $relPct, 1));
                     ?>
                         <div class="aoa-rule-item" onclick="filterCaseTable('PILLAR:<?= esc_js($rb['key']) ?>', 'Rule Pillar: <?= esc_js($rb['code']) ?>')" style="cursor:pointer;">
                             <div class="aoa-rule-top">
@@ -980,9 +970,9 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
                                 <span class="aoa-rule-rate"><?= (int) $ovr ?> overrides (<?= number_format((float) $rb['override_rate'], 1) ?>%)</span>
                             </div>
                             <div class="aoa-rule-name"><?= esc_html($rb['name']) ?></div>
-                            <div class="aoa-progress-track">
-                                <div style="width: <?= min(100, $tigPct) ?>%; background: #E11D48;" title="Tightened (AI Pass → Fail/Reject): <?= $tig ?>"></div>
-                                <div style="width: <?= min(100 - min(100, $tigPct), $relPct) ?>%; background: #F59E0B;" title="Relaxed (AI Fail/Look → Pass/Approve): <?= $rel ?>"></div>
+                            <div class="aoa-progress-track" title="AI & Checker Aligned (No Override): <?= $alignedCnt ?> checks (<?= $alignedPct ?>%)">
+                                <div style="width: <?= min(100, $tigPct) ?>%; background: #E11D48;" title="Tightened (False Negative / AI Pass → Fail): <?= $tig ?>"></div>
+                                <div style="width: <?= min(100 - min(100, $tigPct), $relPct) ?>%; background: #F59E0B;" title="Relaxed (False Positive / AI Fail → Pass): <?= $rel ?>"></div>
                             </div>
                             <div class="aoa-rule-splits">
                                 <span>Evaluated: <strong><?= (int) $rb['total'] ?></strong> checks</span>
@@ -999,39 +989,41 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             <!-- Left: 3x2 Confusion Matrix -->
             <div class="aoa-card">
                 <div class="aoa-card-header">
-                    <div>
-                        <h2 class="aoa-card-title">AI vs. Checker Decision Matrix</h2>
-                        <p class="aoa-card-desc">Click any cell to filter the underlying versions below.</p>
-                    </div>
+                    <h2 class="aoa-card-title">AI vs. Checker Matrix</h2>
                 </div>
 
                 <table class="aoa-matrix-table">
                     <thead>
                         <tr>
-                            <th></th>
-                            <th class="aoa-matrix-th">Checker APPROVED</th>
-                            <th class="aoa-matrix-th">Checker REJECTED</th>
+                            <th colspan="2"></th>
+                            <th colspan="2" class="aoa-matrix-axis-top">Checker</th>
+                        </tr>
+                        <tr>
+                            <th colspan="2"></th>
+                            <th class="aoa-matrix-th">APPROVED</th>
+                            <th class="aoa-matrix-th">REJECTED</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
+                            <th rowspan="3" class="aoa-matrix-axis-left"><span>AI</span></th>
                             <td class="aoa-matrix-row-lbl">
-                                <span class="aoa-pill pill-pass">AI PASS</span>
-                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">Score 71–100</div>
+                                <span class="aoa-pill pill-pass">PASS</span>
+                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">71–100</div>
                             </td>
                             <td class="aoa-matrix-cell cell-aligned" data-cell="PASS__APPROVED" onclick="filterCaseTable('CELL:PASS__APPROVED', 'Matrix: AI PASS × Checker APPROVED')">
                                 <div class="aoa-cell-num"><?= (int) ($matrix['PASS']['APPROVED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">True Compliant (Aligned)</div>
+                                <div class="aoa-cell-tag">True Compliant</div>
                             </td>
                             <td class="aoa-matrix-cell cell-fn" data-cell="PASS__REJECTED" onclick="filterCaseTable('CELL:PASS__REJECTED', 'Matrix: AI PASS × Checker REJECTED (False Negatives)')">
                                 <div class="aoa-cell-num"><?= (int) ($matrix['PASS']['REJECTED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">False Negative · AI Missed</div>
+                                <div class="aoa-cell-tag">False Negative</div>
                             </td>
                         </tr>
                         <tr>
                             <td class="aoa-matrix-row-lbl">
-                                <span class="aoa-pill pill-look">AI NEEDS LOOK</span>
-                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">Score 31–70</div>
+                                <span class="aoa-pill pill-look">NEEDS LOOK</span>
+                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">31–70</div>
                             </td>
                             <td class="aoa-matrix-cell cell-gray" data-cell="NEEDS_LOOK__APPROVED" onclick="filterCaseTable('CELL:NEEDS_LOOK__APPROVED', 'Matrix: AI NEEDS LOOK × Checker APPROVED')">
                                 <div class="aoa-cell-num"><?= (int) ($matrix['NEEDS_LOOK']['APPROVED'] ?? 0) ?></div>
@@ -1044,16 +1036,16 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
                         </tr>
                         <tr>
                             <td class="aoa-matrix-row-lbl">
-                                <span class="aoa-pill pill-fail">AI FAIL</span>
-                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">Score 0–30</div>
+                                <span class="aoa-pill pill-fail">FAIL</span>
+                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">0–30</div>
                             </td>
                             <td class="aoa-matrix-cell cell-fp" data-cell="FAIL__APPROVED" onclick="filterCaseTable('CELL:FAIL__APPROVED', 'Matrix: AI FAIL × Checker APPROVED (False Positives)')">
                                 <div class="aoa-cell-num"><?= (int) ($matrix['FAIL']['APPROVED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">False Positive · Over-Flagged</div>
+                                <div class="aoa-cell-tag">False Positive</div>
                             </td>
                             <td class="aoa-matrix-cell cell-aligned" data-cell="FAIL__REJECTED" onclick="filterCaseTable('CELL:FAIL__REJECTED', 'Matrix: AI FAIL × Checker REJECTED')">
                                 <div class="aoa-cell-num"><?= (int) ($matrix['FAIL']['REJECTED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">True Breach (Aligned)</div>
+                                <div class="aoa-cell-tag">True Breach</div>
                             </td>
                         </tr>
                     </tbody>
@@ -1063,10 +1055,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             <!-- Right: Recurring AI Errors Frequently Corrected by Checkers -->
             <div class="aoa-card">
                 <div class="aoa-card-header">
-                    <div>
-                        <h2 class="aoa-card-title">Recurring AI Errors Frequently Corrected by Checkers</h2>
-                        <p class="aoa-card-desc">Clustered failure modes derived from Checker overrides with actionable prompt &amp; rule tuning guidance.</p>
-                    </div>
+                    <h2 class="aoa-card-title">Errors Frequently Corrected</h2>
                 </div>
 
                 <?php if (empty($recurringPatterns)): ?>
