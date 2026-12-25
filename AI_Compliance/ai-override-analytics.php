@@ -37,14 +37,13 @@ if (function_exists('pcs_ensure_override_analytics_demo_cases')) {
 $daysFilter   = isset($_GET['days']) ? sanitize_text_field((string) $_GET['days']) : 'all';
 $campFilter   = isset($_GET['campaign_id']) ? (int) $_GET['campaign_id'] : 0;
 $pillarFilter = isset($_GET['pillar']) ? sanitize_text_field((string) $_GET['pillar']) : 'all';
-$scopeFilter  = isset($_GET['scope']) ? sanitize_text_field((string) $_GET['scope']) : 'all';
 
 $analytics = function_exists('get_ai_override_analytics_data')
     ? get_ai_override_analytics_data([
         'days'        => $daysFilter,
         'campaign_id' => $campFilter,
         'pillar'      => $pillarFilter,
-        'scope'       => $scopeFilter,
+        'scope'       => 'all',
     ])
     : [];
 
@@ -84,8 +83,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
         'Model Version',
         'Prompt Template Version',
         'Guideline Document Version',
-        'Retry Count',
-        'Data Source'
+        'Retry Count'
     ]);
     foreach ($cases as $cs) {
         $tr = $cs['traceability'] ?? [];
@@ -107,8 +105,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
             $tr['model_version'] ?? '',
             $tr['prompt_version'] ?? '',
             $tr['guideline_version'] ?? '',
-            $tr['retry_count'] ?? 0,
-            !empty($cs['is_demo']) ? 'Benchmark Seeded' : 'Live Tested'
+            $tr['retry_count'] ?? 0
         ]);
     }
     fclose($out);
@@ -122,7 +119,6 @@ $exportCsvUrl = $selfBaseUrl . (strpos($selfBaseUrl, '?') !== false ? '&' : '?')
     'days'        => $daysFilter,
     'campaign_id' => $campFilter,
     'pillar'      => $pillarFilter,
-    'scope'       => $scopeFilter,
     'export'      => 'csv',
 ]);
 
@@ -136,8 +132,6 @@ $relaxedOverrides   = (int) ($kpis['relaxed_overrides'] ?? 0);
 $tightenedOverrides = (int) ($kpis['tightened_overrides'] ?? 0);
 $topRuleName        = (string) ($kpis['top_overridden_rule'] ?? '—');
 $topRuleCount       = (int) ($kpis['top_overridden_count'] ?? 0);
-$liveCount          = (int) ($kpis['live_tested_versions'] ?? 0);
-$demoCount          = (int) ($kpis['demo_seeded_versions'] ?? 0);
 $multiRunCount      = (int) ($kpis['multi_run_versions'] ?? 0);
 $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
 ?>
@@ -827,23 +821,14 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
                     </select>
                 </div>
 
-                <div class="aoa-filter-group">
-                    <span class="aoa-filter-label">Dataset:</span>
-                    <select name="scope" class="aoa-select" onchange="this.form.submit()">
-                        <option value="all" <?= $scopeFilter === 'all' ? 'selected' : '' ?>>All DB Records (Live + Seeded)</option>
-                        <option value="live" <?= $scopeFilter === 'live' ? 'selected' : '' ?>>Live Team Tests Only (<?= $liveCount ?>)</option>
-                        <option value="demo" <?= $scopeFilter === 'demo' ? 'selected' : '' ?>>Benchmark Seeded Only (<?= $demoCount ?>)</option>
-                    </select>
-                </div>
-
-                <?php if ($daysFilter !== 'all' || $campFilter > 0 || $pillarFilter !== 'all' || $scopeFilter !== 'all'): ?>
+                <?php if ($daysFilter !== 'all' || $campFilter > 0 || $pillarFilter !== 'all'): ?>
                     <a href="<?= esc_url($selfBaseUrl) ?>" class="aoa-btn" style="padding: 6px 12px; font-size: 12px;">Reset Filters</a>
                 <?php endif; ?>
             </form>
 
             <div class="aoa-dataset-pill">
                 <span class="aoa-dot-live"></span>
-                <span><strong><?= $totalScored ?></strong> versions analyzed (<strong><?= $liveCount ?></strong> live tested · <strong><?= $demoCount ?></strong> seeded)</span>
+                <span><strong><?= $totalScored ?></strong> versions analyzed</span>
             </div>
         </div>
 
@@ -1171,7 +1156,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
                                         <div style="font-weight:800;color:#0F172A;"><?= esc_html($cs['asset_name']) ?> <span class="mono" style="color:#373E8C;"><?= esc_html($cs['version_label']) ?></span></div>
                                         <div style="font-size:11.5px;color:#64748B;margin-top:2px;"><?= esc_html($cs['campaign_name']) ?></div>
                                         <div style="font-size:11px;color:#94A3B8;margin-top:2px;">
-                                            <?= esc_html($cs['timestamp']) ?> · <?= !empty($cs['is_demo']) ? 'Benchmark' : 'Live Test' ?>
+                                            <?= esc_html($cs['timestamp']) ?>
                                         </div>
                                     </td>
                                     <td>

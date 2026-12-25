@@ -2054,10 +2054,7 @@ $allCheckersList = function_exists('pcs_get_system_users_by_role') ? pcs_get_sys
                             AI Override &amp; Model Governance
                         </span>
                         <span style="font-size: 12.5px; color: #475569;">
-                            Human-in-the-Loop quality calibration across <strong><?= (int) ($aiGovKpis['total_reviewed'] ?? 0) ?></strong> Checker-reviewed versions
-                            <?php if ((int) ($aiGovKpis['live_tested_versions'] ?? 0) > 0): ?>
-                                &middot; <strong><?= (int) $aiGovKpis['live_tested_versions'] ?></strong> live self-tested
-                            <?php endif; ?>
+                            Human-in-the-Loop quality calibration across <strong><?= (int) ($aiGovKpis['total_versions_scored'] ?? 0) ?></strong> versions analyzed (<strong><?= (int) ($aiGovKpis['total_reviewed'] ?? 0) ?></strong> Checker-reviewed)
                         </span>
                     </div>
                     <a href="<?= esc_url($aiAnalyticsUrl) ?>" style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px; background: #373E8C; color: #FFFFFF; font-size: 12.5px; font-weight: 700; text-decoration: none; box-shadow: 0 2px 6px rgba(55, 62, 140, 0.2);">
