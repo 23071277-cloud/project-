@@ -74,7 +74,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'logout') {
 $submissionSuccess = false;
 $submissionMessage = '';
 
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && $isAllowed) {
     $vIdPost = (int) ($_POST['version_id'] ?? 0);
     $aIdPost = (int) ($_POST['asset_id'] ?? 0);
     $cIdPost = (int) ($_POST['campaign_id'] ?? 0);
@@ -82,34 +82,40 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
 
     if ($_POST['action'] === 'checker_approve') {
         if ($vIdPost > 0 && function_exists('handle_checker_decision')) {
-            handle_checker_decision($vIdPost, 'approved', $notes ?: 'Approved after AI pre-flight inspection');
-            $submissionSuccess = true;
-            $submissionMessage = 'Asset version approved successfully!';
+            $res = handle_checker_decision($vIdPost, 'approved', $notes ?: 'Approved after AI pre-flight inspection');
+            $submissionSuccess = !empty($res['success']);
+            $submissionMessage = $res['message'] ?? 'Asset version approved successfully!';
         }
     } elseif ($_POST['action'] === 'checker_reject') {
         if ($vIdPost > 0 && function_exists('handle_checker_decision')) {
-            handle_checker_decision($vIdPost, 'rejected', $notes ?: 'Revisions required based on compliance assessment.');
-            $submissionSuccess = true;
-            $submissionMessage = 'Asset version rejected and returned to Maker for corrections.';
+            $res = handle_checker_decision($vIdPost, 'rejected', $notes ?: 'Revisions required based on compliance assessment.');
+            $submissionSuccess = !empty($res['success']);
+            $submissionMessage = $res['message'] ?? 'Asset version rejected and returned to Maker for corrections.';
         }
     } elseif ($_POST['action'] === 'submit_for_checker') {
         if ($vIdPost > 0) {
-            if (function_exists('pcs_server_meta')) {
-                pcs_server_meta($vIdPost, '_status', 'in_review');
-                if ($aIdPost > 0) {
-                    pcs_server_meta($aIdPost, '_current_version_id', $vIdPost);
+            $curSt = pcs_is_wp() ? strtolower((string) get_post_meta($vIdPost, '_status', true)) : 'scoring';
+            if (in_array($curSt, ['approved', 'rejected', 'released'], true)) {
+                $submissionSuccess = false;
+                $submissionMessage = 'Cannot reset status: Version has already been reviewed (' . $curSt . ').';
+            } else {
+                if (function_exists('pcs_server_meta')) {
+                    pcs_server_meta($vIdPost, '_status', 'in_review');
+                    if ($aIdPost > 0 && (int) get_post_meta($vIdPost, '_asset_id', true) === $aIdPost) {
+                        pcs_server_meta($aIdPost, '_current_version_id', $vIdPost);
+                    }
+                } elseif (function_exists('update_post_meta')) {
+                    update_post_meta($vIdPost, '_status', 'in_review');
+                    if ($aIdPost > 0) {
+                        update_post_meta($aIdPost, '_current_version_id', $vIdPost);
+                    }
                 }
-            } elseif (function_exists('update_post_meta')) {
-                update_post_meta($vIdPost, '_status', 'in_review');
-                if ($aIdPost > 0) {
-                    update_post_meta($aIdPost, '_current_version_id', $vIdPost);
+                if (function_exists('handle_audit_log')) {
+                    handle_audit_log('Checker confirmed version #' . $vIdPost . ' in review', $vIdPost, $currentUser['id'] ?? 1);
                 }
+                $submissionSuccess = true;
+                $submissionMessage = 'Version status verified and set to In Review.';
             }
-            if (function_exists('handle_audit_log')) {
-                handle_audit_log('Checker confirmed version #' . $vIdPost . ' in review', $vIdPost, $currentUser['id'] ?? 1);
-            }
-            $submissionSuccess = true;
-            $submissionMessage = 'Version status verified and set to In Review.';
         }
     }
 }

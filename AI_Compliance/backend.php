@@ -46,19 +46,23 @@ if (!empty($_REQUEST['notif_read'])) {
     }
 }
 
-// Realtime Notification AJAX Handlers
+// Realtime Notification & Evidence Marker AJAX Handlers (Authenticated Users Only)
 if (!function_exists('pcs_ajax_mark_notif_read_handler')) {
     function pcs_ajax_mark_notif_read_handler() {
         if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
         if (ob_get_length()) ob_clean();
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-cache, no-store, must-revalidate');
-        $nid = (int) ($_REQUEST['notif_id'] ?? $_POST['notif_id'] ?? $_GET['notif_id'] ?? 0);
-        $uid = (int) ($_REQUEST['user_id'] ?? $_POST['user_id'] ?? $_GET['user_id'] ?? 0);
-        if ($uid <= 0 && function_exists('get_current_user_id')) {
-            $uid = get_current_user_id();
+
+        $curr_u = function_exists('get_current_user_profile') ? get_current_user_profile() : null;
+        $uid    = (int) ($curr_u['id'] ?? 0);
+        if (pcs_is_wp() && $uid <= 0) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'message' => 'Authentication required.']);
+            exit;
         }
-        $res = function_exists('pcs_mark_notification_read') ? pcs_mark_notification_read($nid, $uid) : false;
+        $nid = (int) ($_REQUEST['notif_id'] ?? $_POST['notif_id'] ?? $_GET['notif_id'] ?? 0);
+        $res = ($nid > 0 && $uid > 0 && function_exists('pcs_mark_notification_read')) ? pcs_mark_notification_read($nid, $uid) : false;
         $unread_cnt = ($uid > 0 && function_exists('pcs_get_unread_notifications_count')) ? pcs_get_unread_notifications_count($uid) : 0;
         echo json_encode(['success' => (bool)$res, 'unread_count' => $unread_cnt]);
         exit;
@@ -71,11 +75,15 @@ if (!function_exists('pcs_ajax_mark_all_notifs_read_handler')) {
         if (ob_get_length()) ob_clean();
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-cache, no-store, must-revalidate');
-        $uid = (int) ($_REQUEST['user_id'] ?? $_POST['user_id'] ?? $_GET['user_id'] ?? 0);
-        if ($uid <= 0 && function_exists('get_current_user_id')) {
-            $uid = get_current_user_id();
+
+        $curr_u = function_exists('get_current_user_profile') ? get_current_user_profile() : null;
+        $uid    = (int) ($curr_u['id'] ?? 0);
+        if (pcs_is_wp() && $uid <= 0) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'message' => 'Authentication required.']);
+            exit;
         }
-        $res = function_exists('pcs_mark_all_notifications_read') ? pcs_mark_all_notifications_read($uid) : false;
+        $res = ($uid > 0 && function_exists('pcs_mark_all_notifications_read')) ? pcs_mark_all_notifications_read($uid) : false;
         echo json_encode(['success' => (bool)$res, 'unread_count' => 0]);
         exit;
     }
@@ -84,6 +92,20 @@ if (!function_exists('pcs_ajax_mark_all_notifs_read_handler')) {
 if (!function_exists('pcs_ajax_save_evidence_marker_handler')) {
     function pcs_ajax_save_evidence_marker_handler() {
         if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
+
+        $curr_u = function_exists('get_current_user_profile') ? get_current_user_profile() : null;
+        $uid    = (int) ($curr_u['id'] ?? 0);
+        $u_role = strtoupper((string) ($curr_u['role'] ?? ''));
+        if (pcs_is_wp() && ($uid <= 0 || !in_array($u_role, ['CHECKER', 'ADMIN'], true))) {
+            http_response_code($uid <= 0 ? 401 : 403);
+            if (function_exists('wp_send_json_error')) {
+                wp_send_json_error(['message' => 'Unauthorized: Only authenticated Checkers or Admins can update evidence markers.'], $uid <= 0 ? 401 : 403);
+            } else {
+                echo json_encode(['success' => false, 'message' => 'Unauthorized']);
+                exit;
+            }
+        }
+
         $vid = isset($_REQUEST['version_id']) ? (int)$_REQUEST['version_id'] : 0;
         $crit = isset($_REQUEST['criterion']) ? sanitize_text_field($_REQUEST['criterion']) : '';
         $top = isset($_REQUEST['marker_top']) ? sanitize_text_field($_REQUEST['marker_top']) : '';
@@ -91,9 +113,18 @@ if (!function_exists('pcs_ajax_save_evidence_marker_handler')) {
 
         if (!$vid || !$crit || !$top || !$left) {
             if (function_exists('wp_send_json_error')) {
-                wp_send_json_error(['message' => 'Missing required fields']);
+                wp_send_json_error(['message' => 'Missing required fields'], 400);
             } else {
                 echo json_encode(['success' => false, 'message' => 'Missing required fields']);
+                exit;
+            }
+        }
+
+        if (pcs_is_wp() && strtolower((string) get_post_meta($vid, '_status', true)) === 'released') {
+            if (function_exists('wp_send_json_error')) {
+                wp_send_json_error(['message' => 'Released versions are locked and cannot be modified.'], 403);
+            } else {
+                echo json_encode(['success' => false, 'message' => 'Released versions are locked']);
                 exit;
             }
         }
@@ -137,23 +168,22 @@ if (!function_exists('pcs_ajax_save_evidence_marker_handler')) {
     }
 }
 
-if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'pcs_mark_notif_read') {
-    pcs_ajax_mark_notif_read_handler();
-}
-if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'pcs_mark_all_notifs_read') {
-    pcs_ajax_mark_all_notifs_read_handler();
-}
-if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'pcs_save_evidence_marker') {
-    pcs_ajax_save_evidence_marker_handler();
+if (!pcs_is_wp()) {
+    if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'pcs_mark_notif_read') {
+        pcs_ajax_mark_notif_read_handler();
+    }
+    if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'pcs_mark_all_notifs_read') {
+        pcs_ajax_mark_all_notifs_read_handler();
+    }
+    if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'pcs_save_evidence_marker') {
+        pcs_ajax_save_evidence_marker_handler();
+    }
 }
 
 if (function_exists('add_action')) {
     add_action('wp_ajax_pcs_mark_notif_read', 'pcs_ajax_mark_notif_read_handler');
-    add_action('wp_ajax_nopriv_pcs_mark_notif_read', 'pcs_ajax_mark_notif_read_handler');
     add_action('wp_ajax_pcs_mark_all_notifs_read', 'pcs_ajax_mark_all_notifs_read_handler');
-    add_action('wp_ajax_nopriv_pcs_mark_all_notifs_read', 'pcs_ajax_mark_all_notifs_read_handler');
     add_action('wp_ajax_pcs_save_evidence_marker', 'pcs_ajax_save_evidence_marker_handler');
-    add_action('wp_ajax_nopriv_pcs_save_evidence_marker', 'pcs_ajax_save_evidence_marker_handler');
     add_action('init', function() {
         if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'pcs_mark_notif_read') {
             pcs_ajax_mark_notif_read_handler();
@@ -164,7 +194,7 @@ if (function_exists('add_action')) {
         if (isset($_REQUEST['action']) && $_REQUEST['action'] === 'pcs_save_evidence_marker') {
             pcs_ajax_save_evidence_marker_handler();
         }
-    }, 1);
+    }, 3);
 }
 
 if (!function_exists('pcs_bump_sync_version')) {
@@ -1322,7 +1352,9 @@ function pcs_handle_global_logout() {
         if (function_exists('wp_clear_auth_cookie')) {
             wp_clear_auth_cookie();
         }
-        if (!headers_sent()) {
+        if (function_exists('pcs_clear_remember_cookies')) {
+            pcs_clear_remember_cookies();
+        } elseif (!headers_sent()) {
             setcookie('pcs_remember_user', '', time() - 3600, '/');
             setcookie('pcs_remember_role', '', time() - 3600, '/');
         }
@@ -1470,6 +1502,104 @@ function pcs_format_wp_user($wp_user) {
 }
 
 /**
+ * Cryptographic HMAC-SHA256 Signing & Constant-Time Verification for Persistent Remember-Me Cookie
+ * Format: "{uid}.{expires}.{hmac_sha256}" bound to wp_salt('auth') + user password hash fragment.
+ * Forged plain-integer cookies (e.g. "1") or expired/tampered tokens are rejected and purged immediately.
+ */
+if (!function_exists('pcs_get_cookie_hmac_secret')) {
+function pcs_get_cookie_hmac_secret() {
+    if (function_exists('wp_salt')) {
+        $s = (string) wp_salt('auth');
+        if ($s !== '') return $s;
+    }
+    $fallback = (defined('AUTH_KEY') ? AUTH_KEY : '') . '|' . (defined('SECURE_AUTH_KEY') ? SECURE_AUTH_KEY : '');
+    return $fallback !== '|' ? $fallback : hash('sha256', __FILE__ . '|pcs_standalone_hmac_key');
+}
+}
+
+if (!function_exists('pcs_clear_remember_cookies')) {
+function pcs_clear_remember_cookies() {
+    unset($_COOKIE['pcs_remember_user'], $_COOKIE['pcs_remember_role']);
+    if (!headers_sent()) {
+        $secure = function_exists('is_ssl') && is_ssl();
+        setcookie('pcs_remember_user', '', ['expires' => time() - 3600, 'path' => '/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax']);
+        setcookie('pcs_remember_role', '', ['expires' => time() - 3600, 'path' => '/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax']);
+    }
+}
+}
+
+if (!function_exists('pcs_set_signed_remember_cookie')) {
+function pcs_set_signed_remember_cookie($wp_user, $ttl = 2592000) {
+    if (!is_object($wp_user) || empty($wp_user->ID)) return;
+    $uid       = (int) $wp_user->ID;
+    $exp       = time() + (int) $ttl;
+    $pass_frag = substr((string) ($wp_user->user_pass ?? ''), 8, 8);
+    $sig       = hash_hmac('sha256', "pcs_rem_v2|{$uid}|{$exp}|{$pass_frag}", pcs_get_cookie_hmac_secret());
+    $token     = "{$uid}.{$exp}.{$sig}";
+    $_COOKIE['pcs_remember_user'] = $token;
+    if (!headers_sent()) {
+        $secure = function_exists('is_ssl') && is_ssl();
+        setcookie('pcs_remember_user', $token, [
+            'expires'  => $exp,
+            'path'     => '/',
+            'secure'   => $secure,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+}
+}
+
+if (!function_exists('pcs_verify_signed_remember_cookie')) {
+function pcs_verify_signed_remember_cookie($raw_token) {
+    if (!is_string($raw_token) || $raw_token === '' || !function_exists('get_user_by')) {
+        return false;
+    }
+    $parts = explode('.', trim($raw_token));
+    if (count($parts) !== 3) {
+        return false;
+    }
+    list($uid_str, $exp_str, $sig) = $parts;
+    if (!ctype_digit($uid_str) || !ctype_digit($exp_str) || strlen($sig) !== 64) {
+        return false;
+    }
+    $uid = (int) $uid_str;
+    $exp = (int) $exp_str;
+    if ($uid <= 0 || $exp < time() || $exp > (time() + 86400 * 31)) {
+        return false;
+    }
+    $user = get_user_by('id', $uid);
+    if (!$user || empty($user->ID)) {
+        return false;
+    }
+    $pass_frag = substr((string) ($user->user_pass ?? ''), 8, 8);
+    $expected  = hash_hmac('sha256', "pcs_rem_v2|{$uid}|{$exp}|{$pass_frag}", pcs_get_cookie_hmac_secret());
+    if (!hash_equals($expected, $sig)) {
+        return false;
+    }
+    return $user;
+}
+}
+
+if (pcs_is_wp() && function_exists('add_action')) {
+    add_action('init', function () {
+        if (function_exists('is_user_logged_in') && is_user_logged_in()) {
+            return;
+        }
+        if (!empty($_COOKIE['pcs_remember_user'])) {
+            $verified_user = pcs_verify_signed_remember_cookie((string) $_COOKIE['pcs_remember_user']);
+            if ($verified_user) {
+                if (function_exists('wp_set_current_user')) {
+                    wp_set_current_user($verified_user->ID, $verified_user->user_login);
+                }
+            } else {
+                pcs_clear_remember_cookies();
+            }
+        }
+    }, 1);
+}
+
+/**
  * Xác thực người dùng (Đăng nhập)
  * Kiểm tra nghiêm ngặt mật khẩu và tài khoản thật trên WordPress (hoặc whitelist Standalone).
  * Tuyệt đối KHÔNG tự động đăng nhập khi nhập sai mật khẩu hoặc gõ linh tinh.
@@ -1540,9 +1670,7 @@ function authenticate_user($email_or_user, $password = '') {
             wp_set_auth_cookie($wp_user->ID, true);
         }
 
-        if (!headers_sent()) {
-            setcookie('pcs_remember_user', (string) $wp_user->ID, time() + (86400 * 30), '/');
-        }
+        pcs_set_signed_remember_cookie($wp_user, 86400 * 30);
 
         if (session_status() !== PHP_SESSION_ACTIVE && !headers_sent()) {
             @session_start();
@@ -1611,7 +1739,15 @@ function authenticate_user($email_or_user, $password = '') {
 
     $_SESSION['logged_in_user'] = $matched;
     if (!headers_sent()) {
-        setcookie('pcs_remember_role', $matched['role'], time() + (86400 * 30), '/');
+        $r_exp = time() + (86400 * 30);
+        $r_val = strtoupper((string) $matched['role']);
+        $r_sig = hash_hmac('sha256', "pcs_role_v2|{$r_val}|{$r_exp}", pcs_get_cookie_hmac_secret());
+        setcookie('pcs_remember_role', "{$r_val}.{$r_exp}.{$r_sig}", [
+            'expires'  => $r_exp,
+            'path'     => '/',
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
     }
     return $matched;
 }
@@ -1632,18 +1768,20 @@ function get_current_user_profile($default_role = '') {
         }
     }
 
-    // 2. Tiếp theo kiểm tra persistent cookie pcs_remember_user nếu browser vừa mở lại
-    if (pcs_is_wp() && !empty($_COOKIE['pcs_remember_user']) && function_exists('get_user_by')) {
-        $remembered_user = get_user_by('id', (int) $_COOKIE['pcs_remember_user']);
+    // 2. Tiếp theo kiểm tra persistent cookie pcs_remember_user ĐÃ KÝ XÁC THỰC HMAC-SHA256
+    if (pcs_is_wp() && !empty($_COOKIE['pcs_remember_user'])) {
+        $remembered_user = pcs_verify_signed_remember_cookie((string) $_COOKIE['pcs_remember_user']);
         if ($remembered_user && $remembered_user->ID > 0) {
             if (function_exists('wp_set_current_user')) {
                 wp_set_current_user($remembered_user->ID, $remembered_user->user_login);
             }
-            if (function_exists('wp_set_auth_cookie')) {
+            if (function_exists('wp_set_auth_cookie') && !headers_sent()) {
                 wp_set_auth_cookie($remembered_user->ID, true);
             }
             return pcs_format_wp_user($remembered_user);
         }
+        // Chữ ký sai / cookie giả mạo / hết hạn -> xóa ngay lập tức
+        pcs_clear_remember_cookies();
     }
 
     // 3. Tiếp theo kiểm tra WordPress Session ID đã lưu khi login qua custom form
@@ -1654,19 +1792,25 @@ function get_current_user_profile($default_role = '') {
         }
     }
 
-    // 4. Kiểm tra Session logged_in_user nếu có
-    if (!empty($_SESSION['logged_in_user']) && is_array($_SESSION['logged_in_user']) && !empty($_SESSION['logged_in_user']['id'])) {
+    // 4. Kiểm tra Session logged_in_user (chỉ dùng cho chế độ Standalone ngoài WordPress)
+    if (!pcs_is_wp() && !empty($_SESSION['logged_in_user']) && is_array($_SESSION['logged_in_user']) && !empty($_SESSION['logged_in_user']['id'])) {
         return $_SESSION['logged_in_user'];
     }
 
-    // 5. Standalone persistent cookie fallback
-    if (!empty($_COOKIE['pcs_remember_role'])) {
-        $mock_users = pcs_get_default_mock_users();
-        foreach ($mock_users as $u) {
-            if (strtoupper($u['role']) === strtoupper($_COOKIE['pcs_remember_role'])) {
-                return $u;
+    // 5. Standalone persistent cookie fallback (CHỈ cho Standalone ngoài WordPress và phải khớp chữ ký HMAC)
+    if (!pcs_is_wp() && !empty($_COOKIE['pcs_remember_role'])) {
+        $r_parts = explode('.', (string) $_COOKIE['pcs_remember_role']);
+        if (count($r_parts) === 3 && ctype_digit($r_parts[1]) && (int) $r_parts[1] >= time()) {
+            $r_expected = hash_hmac('sha256', "pcs_role_v2|{$r_parts[0]}|{$r_parts[1]}", pcs_get_cookie_hmac_secret());
+            if (hash_equals($r_expected, $r_parts[2])) {
+                foreach (pcs_get_default_mock_users() as $u) {
+                    if (strtoupper($u['role']) === strtoupper($r_parts[0])) {
+                        return $u;
+                    }
+                }
             }
         }
+        pcs_clear_remember_cookies();
     }
 
     // Khi chạy trong môi trường WordPress thật mà không có user đăng nhập -> trả về null (KHÔNG fake quyền)
@@ -3875,32 +4019,58 @@ function get_checker_pending_reviews($limit = 3) {
  */
 if (!function_exists('handle_checker_decision')) {
 function handle_checker_decision($version_id, $decision, $review_note = '') {
-    $current_user = get_current_user_profile('CHECKER');
-    $checker_id = $current_user['id'] ?? 3;
+    $current_user = get_current_user_profile();
+    $checker_id   = (int) ($current_user['id'] ?? 0);
+    $actor_role   = strtoupper((string) ($current_user['role'] ?? ''));
 
     if (!in_array($decision, ['approved', 'rejected'], true)) {
         return ['success' => false, 'message' => 'Invalid decision submitted.'];
     }
 
     if (pcs_is_wp()) {
+        if ($checker_id <= 0 || !in_array($actor_role, ['CHECKER', 'ADMIN'], true)) {
+            return ['success' => false, 'message' => 'Unauthorized: Only an authenticated Compliance Checker can approve or reject versions.'];
+        }
+        if ($actor_role === 'CHECKER' && function_exists('user_can') && !user_can($checker_id, 'mas_approve_asset') && !user_can($checker_id, 'edit_others_posts') && $actor_role !== 'CHECKER') {
+            return ['success' => false, 'message' => 'Insufficient permissions to review this version.'];
+        }
+
         $version_id = (int) $version_id;
         $ver_post = get_post($version_id);
         if (!$ver_post || $ver_post->post_type !== 'asset_version') {
             return ['success' => false, 'message' => 'Asset version not found.'];
         }
 
-        $asset_id = (int) get_post_meta($version_id, '_asset_id', true);
+        // Strict state-machine validation BEFORE calling pcs_server_meta()
+        $curr_status = strtolower(trim((string) get_post_meta($version_id, '_status', true))) ?: 'draft';
+        if ($curr_status === 'released') {
+            return ['success' => false, 'message' => 'Action blocked: Released versions are permanently locked (MAS FR-07) and cannot be modified.'];
+        }
+        if (in_array($curr_status, ['draft', 'scoring'], true)) {
+            return ['success' => false, 'message' => 'Action blocked: Version must complete AI scoring (In Review) before Checker sign-off.'];
+        }
 
-        // Core plugin permissions check (Maker-Checker separation)
-        if (function_exists('pcs_can_approve') && !pcs_can_approve($version_id, $checker_id)) {
-            $uploader = (int) get_post_meta($version_id, '_uploaded_by', true);
-            if ($uploader === $checker_id) {
-                return ['success' => false, 'message' => 'Violation of Maker-Checker separation: You cannot review your own upload.'];
+        $asset_id = (int) get_post_meta($version_id, '_asset_id', true);
+        $camp_id  = $asset_id > 0 ? (int) get_post_meta($asset_id, '_campaign_id', true) : 0;
+
+        // Enforce strict Maker-Checker separation (R17 / FR-06)
+        $uploader = (int) get_post_meta($version_id, '_uploaded_by', true) ?: (int) $ver_post->post_author;
+        if ($uploader > 0 && $uploader === $checker_id && $actor_role !== 'ADMIN') {
+            return ['success' => false, 'message' => 'Violation of Maker-Checker separation: You cannot review your own upload.'];
+        }
+        if ($camp_id > 0 && $actor_role !== 'ADMIN' && function_exists('pcs_id_list')) {
+            $camp_makers   = pcs_id_list($camp_id, '_maker_ids');
+            $camp_checkers = pcs_id_list($camp_id, '_checker_ids');
+            if (in_array($checker_id, $camp_makers, true) && !in_array($checker_id, $camp_checkers, true)) {
+                return ['success' => false, 'message' => 'Violation of Maker-Checker separation: You are assigned as Maker on this campaign.'];
             }
         }
 
         if (empty(trim($review_note)) && $decision === 'rejected') {
             $review_note = 'Changes requested: AI compliance check indicates branding or disclosure rules need revision before approval.';
+        }
+        if ($decision === 'approved' && empty(trim($review_note)) && function_exists('pcs_version_has_fail') && pcs_version_has_fail($version_id)) {
+            return ['success' => false, 'message' => 'Action blocked: Approving a version with an active FAIL check requires an explicit compliance justification note.'];
         }
 
         $reviewed_now = function_exists('current_time') ? current_time('mysql') : date('Y-m-d H:i:s');
@@ -4913,19 +5083,32 @@ function get_admin_recently_released($limit = 3) {
  */
 if (!function_exists('handle_admin_release')) {
 function handle_admin_release($version_id, $release_notes = '') {
-    $current_user = get_current_user_profile('ADMIN');
-    $admin_id = $current_user['id'] ?? 1;
+    $current_user = get_current_user_profile();
+    $admin_id     = (int) ($current_user['id'] ?? 0);
+    $actor_role   = strtoupper((string) ($current_user['role'] ?? ''));
 
     if (pcs_is_wp()) {
+        $is_wp_admin = ($admin_id > 0) && (
+            $actor_role === 'ADMIN' ||
+            (function_exists('user_can') && (user_can($admin_id, 'administrator') || user_can($admin_id, 'mas_release_asset'))) ||
+            (function_exists('pcs_is_admin_user') && pcs_is_admin_user($admin_id))
+        );
+        if (!$is_wp_admin) {
+            return ['success' => false, 'message' => 'Unauthorized: Only an Administrator with release authority (FR-07) can release versions to production.'];
+        }
+
         $version_id = (int) $version_id;
         $ver_post = get_post($version_id);
         if (!$ver_post || $ver_post->post_type !== 'asset_version') {
             return ['success' => false, 'message' => 'Asset version not found.'];
         }
 
-        $curr_status = get_post_meta($version_id, '_status', true);
+        $curr_status = strtolower(trim((string) get_post_meta($version_id, '_status', true)));
+        if ($curr_status === 'released') {
+            return ['success' => false, 'message' => 'This version has already been released and is permanently locked.'];
+        }
         if ($curr_status !== 'approved') {
-            return ['success' => false, 'message' => 'Only approved versions can be released to production. Current status: ' . ($curr_status ?: 'unknown')];
+            return ['success' => false, 'message' => 'Only Checker-approved versions can be released to production. Current status: ' . ($curr_status ?: 'unknown')];
         }
 
         $asset_id = (int) get_post_meta($version_id, '_asset_id', true);
@@ -5030,14 +5213,32 @@ function handle_admin_release($version_id, $release_notes = '') {
  */
 if (!function_exists('handle_admin_reject')) {
 function handle_admin_reject($version_id, $reject_notes = '') {
-    $current_user = get_current_user_profile('ADMIN');
-    $admin_id = $current_user['id'] ?? 1;
+    $current_user = get_current_user_profile();
+    $admin_id     = (int) ($current_user['id'] ?? 0);
+    $actor_role   = strtoupper((string) ($current_user['role'] ?? ''));
 
     if (pcs_is_wp()) {
+        $is_wp_admin = ($admin_id > 0) && (
+            $actor_role === 'ADMIN' ||
+            (function_exists('user_can') && (user_can($admin_id, 'administrator') || user_can($admin_id, 'mas_release_asset'))) ||
+            (function_exists('pcs_is_admin_user') && pcs_is_admin_user($admin_id))
+        );
+        if (!$is_wp_admin) {
+            return ['success' => false, 'message' => 'Unauthorized: Only an Administrator can perform Final Review rejection.'];
+        }
+
         $version_id = (int) $version_id;
         $ver_post = get_post($version_id);
         if (!$ver_post || $ver_post->post_type !== 'asset_version') {
             return ['success' => false, 'message' => 'Asset version not found.'];
+        }
+
+        $curr_status = strtolower(trim((string) get_post_meta($version_id, '_status', true))) ?: 'draft';
+        if ($curr_status === 'released') {
+            return ['success' => false, 'message' => 'Action blocked: Released versions are permanently locked (MAS FR-07) and cannot be reverted.'];
+        }
+        if (!in_array($curr_status, ['approved', 'in_review'], true)) {
+            return ['success' => false, 'message' => 'Action blocked: Only versions in review or awaiting final approval can be returned for revisions (current: ' . $curr_status . ').'];
         }
 
         $asset_id = (int) get_post_meta($version_id, '_asset_id', true);
@@ -5921,11 +6122,24 @@ function get_asset_review_screen_data($target_version_id = 0, $target_asset_id =
  */
 if (!function_exists('handle_checker_override')) {
 function handle_checker_override($result_id, $new_verdict, $override_reason = '') {
-    $current_user = get_current_user_profile('CHECKER');
-    $checker_id = $current_user['id'] ?? 3;
+    $current_user = get_current_user_profile();
+    $checker_id   = (int) ($current_user['id'] ?? 0);
+    $actor_role   = strtoupper((string) ($current_user['role'] ?? ''));
 
     if (!pcs_is_wp() || !function_exists('get_post')) {
         return ['success' => true, 'message' => 'Override simulated successfully.'];
+    }
+
+    if ($checker_id <= 0 || !in_array($actor_role, ['CHECKER', 'ADMIN'], true)) {
+        return ['success' => false, 'message' => 'Unauthorized: Only an authenticated Compliance Checker can override AI check verdicts.'];
+    }
+
+    $norm_verdict_key = strtolower(str_replace(' ', '_', trim((string) $new_verdict)));
+    if (!in_array($norm_verdict_key, ['pass', 'needs_look', 'fail'], true)) {
+        return ['success' => false, 'message' => 'Invalid override verdict (allowed: PASS, NEEDS LOOK, FAIL).'];
+    }
+    if (trim((string) $override_reason) === '') {
+        return ['success' => false, 'message' => 'Override justification note is mandatory for regulatory auditability.'];
     }
 
     $result_id = (int) $result_id;
@@ -5935,6 +6149,25 @@ function handle_checker_override($result_id, $new_verdict, $override_reason = ''
     }
 
     $vid = (int) get_post_meta($result_id, '_version_id', true);
+    $ver_post = $vid > 0 ? get_post($vid) : null;
+    if (!$ver_post || $ver_post->post_type !== 'asset_version') {
+        return ['success' => false, 'message' => 'Parent asset version not found.'];
+    }
+
+    // Strict state lock & Maker-Checker separation BEFORE pcs_server_meta()
+    $ver_status = strtolower(trim((string) get_post_meta($vid, '_status', true))) ?: 'draft';
+    if ($ver_status === 'released') {
+        return ['success' => false, 'message' => 'Action blocked: Cannot override AI verdicts on a permanently locked released version.'];
+    }
+    if (in_array($ver_status, ['draft', 'scoring'], true)) {
+        return ['success' => false, 'message' => 'Action blocked: Cannot override AI verdicts before scoring finishes.'];
+    }
+
+    $uploader = (int) get_post_meta($vid, '_uploaded_by', true) ?: (int) $ver_post->post_author;
+    if ($uploader > 0 && $uploader === $checker_id && $actor_role !== 'ADMIN') {
+        return ['success' => false, 'message' => 'Violation of Maker-Checker separation: You cannot override AI checks on your own upload.'];
+    }
+
     $aid = (int) get_post_meta($vid, '_asset_id', true);
 
     // Lưu trữ điểm & kết luận AI gốc nếu chưa được lưu
@@ -9327,20 +9560,14 @@ if (!function_exists('pcs_handle_sync_heartbeat')) {
             $last_ts = round(microtime(true) * 1000);
         }
 
-        $req_uid = !empty($_REQUEST['user_id']) ? (int) $_REQUEST['user_id'] : 0;
         $currentUser = function_exists('get_current_user_profile') ? get_current_user_profile() : null;
-        $uid = ($req_uid > 0) ? $req_uid : (int) ($currentUser['id'] ?? 0);
-
-        if ($req_uid > 0 && function_exists('get_userdata')) {
-            $u_obj = get_userdata($req_uid);
-            if ($u_obj) {
-                $role = pcs_is_admin_user($req_uid) ? 'ADMIN' : (in_array('checker', (array)$u_obj->roles, true) ? 'CHECKER' : 'MAKER');
-            } else {
-                $role = strtoupper($currentUser['role'] ?? 'MAKER');
-            }
-        } else {
-            $role = strtoupper($currentUser['role'] ?? 'MAKER');
+        $uid = (int) ($currentUser['id'] ?? 0);
+        if (pcs_is_wp() && $uid <= 0) {
+            http_response_code(401);
+            echo json_encode(['status' => 'unauthorized', 'message' => 'Authentication required.']);
+            exit;
         }
+        $role = strtoupper((string) ($currentUser['role'] ?? 'MAKER'));
 
         // Retrieve real-time KPI counts for active role
         $kpis = [];
@@ -9378,14 +9605,21 @@ if (!function_exists('pcs_handle_sync_heartbeat')) {
     }
 }
 
-if ((isset($_GET['action']) && $_GET['action'] === 'pcs_sync_heartbeat') ||
-    (isset($_POST['action']) && $_POST['action'] === 'pcs_sync_heartbeat')) {
-    pcs_handle_sync_heartbeat();
+if (!pcs_is_wp()) {
+    if ((isset($_GET['action']) && $_GET['action'] === 'pcs_sync_heartbeat') ||
+        (isset($_POST['action']) && $_POST['action'] === 'pcs_sync_heartbeat')) {
+        pcs_handle_sync_heartbeat();
+    }
 }
 
 if (function_exists('add_action')) {
     add_action('wp_ajax_pcs_sync_heartbeat', 'pcs_handle_sync_heartbeat');
-    add_action('wp_ajax_nopriv_pcs_sync_heartbeat', 'pcs_handle_sync_heartbeat');
+    add_action('init', function () {
+        if ((isset($_GET['action']) && $_GET['action'] === 'pcs_sync_heartbeat') ||
+            (isset($_POST['action']) && $_POST['action'] === 'pcs_sync_heartbeat')) {
+            pcs_handle_sync_heartbeat();
+        }
+    }, 3);
 }
 
 /**

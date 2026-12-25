@@ -35,20 +35,33 @@ if (isset($_GET['action']) && $_GET['action'] === 'logout') {
     exit;
 }
 
-// 3. XỬ LÝ QUYẾT ĐỊNH DUYỆT (APPROVE / REJECT) CỦA CHECKER HOẶC SỬA ASSET CỦA MAKER
+// 3. LẤY THÔNG TIN USER HIỆN TẠI VÀ PHÂN QUYỀN RBAC TRƯỚC KHI XỬ LÝ POST
+$currentUser = function_exists('pcs_enforce_rbac') ? pcs_enforce_rbac(['CHECKER', 'ADMIN', 'MAKER']) : (function_exists('get_current_user_profile') ? get_current_user_profile() : null);
+$userRole = strtoupper($currentUser['role'] ?? '');
+
+// 4. XỬ LÝ QUYẾT ĐỊNH DUYỆT (APPROVE / REJECT) CỦA CHECKER HOẶC SỬA ASSET CỦA MAKER
 $decisionAlert = '';
 $decisionSuccess = false;
 $reqMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($reqMethod === 'POST' && isset($_POST['action'])) {
     if ($_POST['action'] === 'checker_decision') {
-        $version_id = (int) ($_POST['version_id'] ?? 0);
-        $decision = sanitize_text_field($_POST['decision'] ?? '');
-        $review_note = sanitize_text_field($_POST['review_note'] ?? '');
-        
-        if (function_exists('handle_checker_decision')) {
-            $res = handle_checker_decision($version_id, $decision, $review_note);
-            $decisionAlert = $res['message'];
-            $decisionSuccess = $res['success'];
+        $nonceVal = isset($_POST['_pcs_nonce']) ? (function_exists('wp_unslash') ? wp_unslash($_POST['_pcs_nonce']) : $_POST['_pcs_nonce']) : '';
+        if (function_exists('wp_verify_nonce') && !wp_verify_nonce($nonceVal, 'pcs_checker_review_action')) {
+            $decisionAlert = 'Security verification failed (invalid or expired CSRF token). Please refresh and try again.';
+            $decisionSuccess = false;
+        } elseif (!in_array($userRole, ['CHECKER', 'ADMIN'], true)) {
+            $decisionAlert = 'Unauthorized: Only a Compliance Checker can approve or reject versions.';
+            $decisionSuccess = false;
+        } else {
+            $version_id = (int) ($_POST['version_id'] ?? 0);
+            $decision = sanitize_text_field($_POST['decision'] ?? '');
+            $review_note = sanitize_text_field($_POST['review_note'] ?? '');
+
+            if (function_exists('handle_checker_decision')) {
+                $res = handle_checker_decision($version_id, $decision, $review_note);
+                $decisionAlert = $res['message'];
+                $decisionSuccess = $res['success'];
+            }
         }
     } elseif ($_POST['action'] === 'update_asset_identifiers') {
         $aid = absint($_POST['asset_id'] ?? 0);
@@ -59,10 +72,6 @@ if ($reqMethod === 'POST' && isset($_POST['action'])) {
         }
     }
 }
-
-// 4. LẤY THÔNG TIN USER HIỆN TẠI VÀ PHÂN QUYỀN RBAC (CHECKER, ADMIN, MAKER)
-$currentUser = function_exists('pcs_enforce_rbac') ? pcs_enforce_rbac(['CHECKER', 'ADMIN', 'MAKER']) : (function_exists('get_current_user_profile') ? get_current_user_profile() : null);
-$userRole = strtoupper($currentUser['role'] ?? 'CHECKER');
 
 // 5. TRUY VẤN DỮ LIỆU THỰC TỪ DATABASE CHO CAMPAIGN VÀ CÁC ASSETS
 $campId = (int) ($_GET['campaign_id'] ?? 0);
@@ -2553,6 +2562,7 @@ $aiScoringResultUrl = function_exists('pcs_url') ? pcs_url('ai-scoring-result.ph
 <div class="modal-overlay" id="reviewModal">
     <div class="modal-card">
         <form method="POST" action="">
+            <?php if (function_exists('wp_nonce_field')) wp_nonce_field('pcs_checker_review_action', '_pcs_nonce'); ?>
             <input type="hidden" name="action" value="checker_decision">
             <input type="hidden" name="version_id" id="modalVersionId" value="0">
             <input type="hidden" name="campaign_id" value="<?= $campId ?>">

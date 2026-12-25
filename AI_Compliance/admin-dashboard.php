@@ -34,6 +34,10 @@ if (isset($_GET['action']) && $_GET['action'] === 'logout') {
     exit;
 }
 
+// 2.5. STRICT RBAC ENFORCEMENT FIRST (BEFORE ANY POST MUTATION)
+$currentUser = function_exists('pcs_enforce_rbac') ? pcs_enforce_rbac(['ADMIN']) : (function_exists('get_current_user_profile') ? get_current_user_profile() : null);
+$userRole = strtoupper($currentUser['role'] ?? '');
+
 // 3. HANDLE ACTIONS (PRODUCTION RELEASE & CAMPAIGN CREATION & TEAM EDIT & GUIDELINES)
 $releaseAlert = '';
 $releaseSuccess = false;
@@ -127,9 +131,7 @@ if ($reqMethod === 'POST' && isset($_POST['action']) && $_POST['action'] === 'cr
     }
 }
 
-// 4. RETRIEVE CURRENT USER PROFILE & STRICT RBAC ENFORCEMENT (ADMIN ONLY)
-$currentUser = function_exists('pcs_enforce_rbac') ? pcs_enforce_rbac(['ADMIN']) : (function_exists('get_current_user_profile') ? get_current_user_profile() : null);
-$userRole = strtoupper($currentUser['role'] ?? 'ADMIN');
+// 4. ADMIN DASHBOARD METRICS & QUEUES
 
 $kpis = function_exists('get_admin_kpis') ? get_admin_kpis() : [
     'awaiting_release' => 0,

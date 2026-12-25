@@ -124,24 +124,27 @@ if (isset($_GET['action']) && $_GET['action'] === 'ai_status') {
     exit;
 }
 
-// Endpoint hoàn tất chấm điểm thủ công dự phòng
+// Endpoint hoàn tất chấm điểm thủ công dự phòng (chỉ cho phép chuyển từ draft/scoring -> in_review, không ghi đè version đã duyệt/released)
 if ((isset($_GET['action']) && $_GET['action'] === 'complete_scoring') || 
     (isset($_POST['action']) && $_POST['action'] === 'complete_scoring')) {
     $vId = (int)($_REQUEST['version_id'] ?? $targetVersionId);
     $aId = (int)($_REQUEST['asset_id'] ?? $targetAssetId);
     if ($vId > 0) {
-        update_post_meta($vId, '_ai_completed', 1);
-        if (function_exists('pcs_transition_version_to_in_review')) {
-            pcs_transition_version_to_in_review($vId, $aId);
-        } elseif (pcs_is_wp()) {
-            update_post_meta($vId, '_status', 'in_review');
-            if (function_exists('pcs_server_meta')) {
-                pcs_server_meta($vId, '_status', 'in_review');
-            }
-            if ($aId > 0) {
-                update_post_meta($aId, '_current_version_id', $vId);
+        $curSt = pcs_is_wp() ? strtolower((string) get_post_meta($vId, '_status', true)) : 'scoring';
+        if (!in_array($curSt, ['approved', 'rejected', 'released'], true)) {
+            update_post_meta($vId, '_ai_completed', 1);
+            if (function_exists('pcs_transition_version_to_in_review')) {
+                pcs_transition_version_to_in_review($vId, $aId);
+            } elseif (pcs_is_wp()) {
+                update_post_meta($vId, '_status', 'in_review');
                 if (function_exists('pcs_server_meta')) {
-                    pcs_server_meta($aId, '_current_version_id', $vId);
+                    pcs_server_meta($vId, '_status', 'in_review');
+                }
+                if ($aId > 0 && (int) get_post_meta($vId, '_asset_id', true) === $aId) {
+                    update_post_meta($aId, '_current_version_id', $vId);
+                    if (function_exists('pcs_server_meta')) {
+                        pcs_server_meta($aId, '_current_version_id', $vId);
+                    }
                 }
             }
         }

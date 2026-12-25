@@ -16,8 +16,12 @@ if (isset($_GET['action']) && in_array($_GET['action'], ['logout', 'signout', 's
     if (function_exists('wp_clear_auth_cookie')) {
         wp_clear_auth_cookie();
     }
-    setcookie('pcs_remember_user', '', time() - 3600, '/');
-    setcookie('pcs_remember_role', '', time() - 3600, '/');
+    if (function_exists('pcs_clear_remember_cookies')) {
+        pcs_clear_remember_cookies();
+    } else {
+        setcookie('pcs_remember_user', '', time() - 3600, '/');
+        setcookie('pcs_remember_role', '', time() - 3600, '/');
+    }
     if (session_status() === PHP_SESSION_ACTIVE) {
         unset($_SESSION['logged_in_user']);
         unset($_SESSION['pcs_user_id']);

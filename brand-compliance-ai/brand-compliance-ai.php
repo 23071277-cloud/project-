@@ -57,12 +57,10 @@ class BrandComplianceAIAuditor {
         add_action('admin_init', [$this, 'register_settings']);
         add_action('admin_enqueue_scripts', [$this, 'enqueue_admin_assets']);
         
-        // AJAX Endpoints
+        // AJAX Endpoints (Authenticated users only — no wp_ajax_nopriv_* exposure)
         add_action('wp_ajax_bca_audit_asset', [$this, 'ajax_audit_asset']);
-        add_action('wp_ajax_nopriv_bca_audit_asset', [$this, 'ajax_audit_asset']);
         add_action('wp_ajax_bca_save_api_key', [$this, 'ajax_save_api_key']);
         add_action('wp_ajax_bca_get_mas_pdf', [$this, 'ajax_get_mas_pdf']);
-        add_action('wp_ajax_nopriv_bca_get_mas_pdf', [$this, 'ajax_get_mas_pdf']);
         add_action('wp_ajax_bca_link_mas_doc', [$this, 'ajax_link_mas_doc']);
         add_action('wp_ajax_bca_save_audit_result', [$this, 'ajax_save_audit_result']);
         
@@ -302,6 +300,10 @@ class BrandComplianceAIAuditor {
      * Endpoint to stream original MAS regulatory PDFs directly to PDF.js viewer
      */
     public function ajax_get_mas_pdf() {
+        if (!is_user_logged_in()) {
+            status_header(401);
+            wp_send_json_error(['message' => 'Authentication required to view compliance regulatory documents.'], 401);
+        }
         $doc_id = isset($_GET['doc_id']) ? sanitize_text_field(wp_unslash($_GET['doc_id'])) : 'MAS-FSG-03';
         $info = $this->resolve_mas_pdf_info($doc_id);
         $found_path = $info['path'];
@@ -2460,6 +2462,10 @@ class BrandComplianceAIAuditor {
         }
 
         try {
+            if (!is_user_logged_in()) {
+                status_header(401);
+                wp_send_json_error(['message' => 'Authentication required to run AI compliance audit.'], 401);
+            }
             if (!check_ajax_referer('bca_audit_nonce', 'security', false)) {
                 wp_send_json_error(['message' => 'Phiên làm việc hết hạn (Security Nonce Expired). Vui lòng F5 tải lại trang.']);
             }
@@ -2835,6 +2841,12 @@ EOT;
                 if (file_exists($candidate)) {
                     $local_path = $candidate;
                 }
+            }
+        }
+        if (empty($local_path) && function_exists('pcs_safe_upload_path')) {
+            $priv_candidate = pcs_safe_upload_path($file_url);
+            if ($priv_candidate !== '' && file_exists($priv_candidate)) {
+                $local_path = $priv_candidate;
             }
         }
         if (empty($local_path) && defined('ABSPATH')) {

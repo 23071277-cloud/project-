@@ -28,6 +28,10 @@ if (isset($_GET['action']) && $_GET['action'] === 'logout') {
     exit;
 }
 
+// ENFORCE STRICT RBAC FIRST (MAKER ONLY) BEFORE PROCESSING ANY POST REQUESTS
+$currentUser = function_exists('pcs_enforce_rbac') ? pcs_enforce_rbac(['MAKER']) : (function_exists('get_current_user_profile') ? get_current_user_profile() : null);
+$userRole = strtoupper($currentUser['role'] ?? '');
+
 $uploadAlert = '';
 
 // Handle Guideline Upload & Delete (Full CRUD)
@@ -74,9 +78,7 @@ if (isset($_GET['upload_success']) && $_GET['upload_success'] === '1' && empty($
     $uploadAlert = 'Asset uploaded successfully and submitted for compliance review.';
 }
 
-// 1. DỮ LIỆU ĐỘNG TỪ DATABASE THẬT VÀ PHÂN QUYỀN RBAC (MAKER ONLY)
-$currentUser = function_exists('pcs_enforce_rbac') ? pcs_enforce_rbac(['MAKER']) : (function_exists('get_current_user_profile') ? get_current_user_profile() : null);
-$userRole = strtoupper($currentUser['role'] ?? 'MAKER');
+// 1. DỮ LIỆU ĐỘNG TỪ DATABASE THẬT
 $comingUpList = get_coming_up_tasks();
 $campaigns = get_all_campaigns();
 

@@ -50,25 +50,31 @@ if (isset($_GET['action']) && $_GET['action'] === 'logout') {
     exit;
 }
 
-// 3. XỬ LÝ QUYẾT ĐỊNH DUYỆT (APPROVE / REJECT) TỪ CHECKER
+// 3. LẤY THÔNG TIN USER VÀ PHÂN QUYỀN RBAC TRƯỚC KHI XỬ LÝ POST (CHECKER ONLY)
+$currentUser = function_exists('pcs_enforce_rbac') ? pcs_enforce_rbac(['CHECKER']) : (function_exists('get_current_user_profile') ? get_current_user_profile() : null);
+$userRole = strtoupper($currentUser['role'] ?? '');
+
+// 4. XỬ LÝ QUYẾT ĐỊNH DUYỆT (APPROVE / REJECT) TỪ CHECKER
 $decisionAlert = '';
 $decisionSuccess = false;
 $reqMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($reqMethod === 'POST' && isset($_POST['action']) && $_POST['action'] === 'checker_decision') {
-    $version_id = (int) ($_POST['version_id'] ?? 0);
-    $decision = sanitize_text_field($_POST['decision'] ?? '');
-    $review_note = sanitize_text_field($_POST['review_note'] ?? '');
-    
-    if (function_exists('handle_checker_decision')) {
-        $res = handle_checker_decision($version_id, $decision, $review_note);
-        $decisionAlert = $res['message'];
-        $decisionSuccess = $res['success'];
+    $nonceVal = isset($_POST['_pcs_nonce']) ? (function_exists('wp_unslash') ? wp_unslash($_POST['_pcs_nonce']) : $_POST['_pcs_nonce']) : '';
+    if (function_exists('wp_verify_nonce') && !wp_verify_nonce($nonceVal, 'pcs_checker_review_action')) {
+        $decisionAlert = 'Security verification failed (invalid or expired CSRF token). Please refresh and try again.';
+        $decisionSuccess = false;
+    } else {
+        $version_id = (int) ($_POST['version_id'] ?? 0);
+        $decision = sanitize_text_field($_POST['decision'] ?? '');
+        $review_note = sanitize_text_field($_POST['review_note'] ?? '');
+
+        if (function_exists('handle_checker_decision')) {
+            $res = handle_checker_decision($version_id, $decision, $review_note);
+            $decisionAlert = $res['message'];
+            $decisionSuccess = $res['success'];
+        }
     }
 }
-
-// 4. LẤY THÔNG TIN USER VÀ PHÂN QUYỀN RBAC (CHECKER ONLY)
-$currentUser = function_exists('pcs_enforce_rbac') ? pcs_enforce_rbac(['CHECKER']) : (function_exists('get_current_user_profile') ? get_current_user_profile() : null);
-$userRole = strtoupper($currentUser['role'] ?? 'CHECKER');
 
 $kpis = function_exists('get_checker_kpis') ? get_checker_kpis() : [
     'in_review' => 0,
@@ -2077,6 +2083,7 @@ foreach ($campaigns as $c) {
             </div>
             
             <form method="POST" action="" class="modal-body">
+                <?php if (function_exists('wp_nonce_field')) wp_nonce_field('pcs_checker_review_action', '_pcs_nonce'); ?>
                 <input type="hidden" name="action" value="checker_decision">
                 <input type="hidden" name="version_id" id="modalVersionId" value="0">
                 <input type="hidden" name="decision" id="modalDecisionInput" value="approved">

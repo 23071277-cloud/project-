@@ -68,22 +68,31 @@ $feedbackSuccess = false;
 $reqMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if ($reqMethod === 'POST' && isset($_POST['action'])) {
-    $action = $_POST['action'];
-    $version_id = (int) ($_POST['version_id'] ?? 0);
+    $nonceVal = isset($_POST['_pcs_nonce']) ? (function_exists('wp_unslash') ? wp_unslash($_POST['_pcs_nonce']) : $_POST['_pcs_nonce']) : '';
+    if (function_exists('wp_verify_nonce') && !wp_verify_nonce($nonceVal, 'pcs_admin_final_review_action')) {
+        $feedbackSuccess = false;
+        $feedbackAlert = 'Security verification failed (invalid or expired CSRF token). Please refresh and try again.';
+    } elseif (!$isAllowed) {
+        $feedbackSuccess = false;
+        $feedbackAlert = 'Unauthorized: Only an Administrator can perform production release actions.';
+    } else {
+        $action = $_POST['action'];
+        $version_id = (int) ($_POST['version_id'] ?? 0);
 
-    if ($action === 'admin_release' && $version_id > 0) {
-        $release_notes = sanitize_text_field($_POST['release_notes'] ?? '');
-        if (function_exists('handle_admin_release')) {
-            $res = handle_admin_release($version_id, $release_notes);
-            $feedbackSuccess = !empty($res['success']);
-            $feedbackAlert = $res['message'] ?? ($feedbackSuccess ? 'Asset version successfully released to production.' : 'Failed to release asset.');
-        }
-    } elseif ($action === 'admin_reject' && $version_id > 0) {
-        $reject_notes = sanitize_text_field($_POST['reject_notes'] ?? '');
-        if (function_exists('handle_admin_reject')) {
-            $res = handle_admin_reject($version_id, $reject_notes);
-            $feedbackSuccess = !empty($res['success']);
-            $feedbackAlert = $res['message'] ?? 'Asset version sent back to checker for revisions.';
+        if ($action === 'admin_release' && $version_id > 0) {
+            $release_notes = sanitize_text_field($_POST['release_notes'] ?? '');
+            if (function_exists('handle_admin_release')) {
+                $res = handle_admin_release($version_id, $release_notes);
+                $feedbackSuccess = !empty($res['success']);
+                $feedbackAlert = $res['message'] ?? ($feedbackSuccess ? 'Asset version successfully released to production.' : 'Failed to release asset.');
+            }
+        } elseif ($action === 'admin_reject' && $version_id > 0) {
+            $reject_notes = sanitize_text_field($_POST['reject_notes'] ?? '');
+            if (function_exists('handle_admin_reject')) {
+                $res = handle_admin_reject($version_id, $reject_notes);
+                $feedbackSuccess = !empty($res['success']);
+                $feedbackAlert = $res['message'] ?? 'Asset version sent back to checker for revisions.';
+            }
         }
     }
 }
@@ -1154,6 +1163,7 @@ $compareScreenUrl = $data['campaign_id'] ? add_query_arg([
                         <?php elseif ($verStatusNow === 'approved'): ?>
                             <!-- Authorization Form (ONLY available for Checker-approved versions) -->
                             <form method="POST" action="" class="form-release">
+                                <?php if (function_exists('wp_nonce_field')) wp_nonce_field('pcs_admin_final_review_action', '_pcs_nonce'); ?>
                                 <input type="hidden" name="action" value="admin_release">
                                 <input type="hidden" name="version_id" value="<?php echo esc_attr($data['version_id']); ?>">
 
@@ -1216,6 +1226,7 @@ $compareScreenUrl = $data['campaign_id'] ? add_query_arg([
 <div id="rejectModal" class="modal-overlay">
     <div class="modal-box">
         <form method="POST" action="">
+            <?php if (function_exists('wp_nonce_field')) wp_nonce_field('pcs_admin_final_review_action', '_pcs_nonce'); ?>
             <input type="hidden" name="action" value="admin_reject">
             <input type="hidden" name="version_id" value="<?php echo esc_attr($data['version_id']); ?>">
 
