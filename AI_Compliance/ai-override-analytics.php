@@ -9,6 +9,9 @@
 if (!defined('ABSPATH') && session_status() === PHP_SESSION_NONE && !headers_sent()) {
     @session_start();
 }
+if (function_exists('nocache_headers') && !headers_sent()) {
+    nocache_headers();
+}
 
 // 1. Auto-load Backend Data Engine
 if (!defined('PCS_BACKEND_LOADED')) {
@@ -346,9 +349,10 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
         }
         .aoa-grid-diag {
             display: grid;
-            grid-template-columns: 0.98fr 1.32fr;
+            grid-template-columns: minmax(330px, 0.72fr) 1.48fr;
             gap: 20px;
             margin-bottom: 24px;
+            align-items: stretch;
         }
         @media (max-width: 1060px) {
             .aoa-grid-2col, .aoa-grid-diag { grid-template-columns: 1fr; }
@@ -510,68 +514,88 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             gap: 6px;
         }
 
-        /* 3x2 Confusion Matrix */
-        .aoa-matrix-table {
-            width: 100%;
-            border-collapse: separate;
-            border-spacing: 8px;
+        /* 3x2 Confusion Matrix (Compact Width, Full Vertical Stretch, Diagonal AI \ Checker Corner) */
+        .aoa-matrix-grid {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1fr);
+            grid-template-rows: 52px repeat(3, minmax(92px, 1fr));
+            gap: 10px;
         }
-        .aoa-matrix-axis-top {
+        .aoa-matrix-corner {
+            position: relative;
+            border: 1px solid #C7D2FE;
+            border-radius: 10px;
+            overflow: hidden;
+            background: #F8FAFC;
+        }
+        .aoa-matrix-corner svg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            pointer-events: none;
+        }
+        .aoa-matrix-corner .corner-checker {
+            position: absolute;
+            top: 8px;
+            right: 9px;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            color: #373E8C;
+            line-height: 1;
+            z-index: 1;
+        }
+        .aoa-matrix-corner .corner-ai {
+            position: absolute;
+            bottom: 8px;
+            left: 11px;
+            font-size: 10.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: #334155;
+            line-height: 1;
+            z-index: 1;
+        }
+        .aoa-matrix-th {
+            display: flex;
+            align-items: center;
+            justify-content: center;
             font-size: 11px;
             font-weight: 800;
             text-transform: uppercase;
-            letter-spacing: 0.12em;
+            letter-spacing: 0.06em;
             color: #373E8C;
-            background: #EEF2FF;
-            border: 1px solid #C7D2FE;
-            border-radius: 8px;
-            padding: 6px 10px;
-            text-align: center;
-        }
-        .aoa-matrix-axis-left {
-            width: 34px;
             background: #EEF2FF;
             border: 1px solid #C7D2FE;
             border-radius: 10px;
-            text-align: center;
-            vertical-align: middle;
-            padding: 8px 4px;
-        }
-        .aoa-matrix-axis-left span {
-            display: inline-block;
-            writing-mode: vertical-rl;
-            transform: rotate(180deg);
-            font-size: 11px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.16em;
-            color: #373E8C;
-        }
-        .aoa-matrix-th {
-            font-size: 11px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: #334155;
-            background: #F8FAFC;
-            border: 1px solid #E2E8F0;
-            border-radius: 8px;
-            padding: 7px 8px;
+            padding: 6px 8px;
             text-align: center;
         }
         .aoa-matrix-row-lbl {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
             font-size: 12px;
             font-weight: 800;
             color: #1E293B;
-            padding: 10px 10px;
+            padding: 10px 8px;
             background: #F8FAFC;
             border: 1px solid #E2E8F0;
-            border-radius: 10px;
-            width: 112px;
+            border-radius: 12px;
             text-align: center;
         }
         .aoa-matrix-cell {
-            padding: 14px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
             border-radius: 12px;
             border: 1.5px solid #E2E8F0;
             text-align: center;
@@ -589,8 +613,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
         .cell-fp      { background: #FFFBEB; border-color: #FDE68A; color: #92400E; }
         .cell-gray    { background: #EEF2FF; border-color: #C7D2FE; color: #3730A3; }
 
-        .aoa-cell-num { font-size: 24px; font-weight: 800; line-height: 1.1; }
-        .aoa-cell-tag { font-size: 10.5px; font-weight: 700; margin-top: 4px; opacity: 0.9; }
+        .aoa-cell-num { font-size: 28px; font-weight: 800; line-height: 1; }
 
         /* Recurring AI Error Patterns */
         .aoa-pattern-list {
@@ -992,64 +1015,56 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
                     <h2 class="aoa-card-title">AI vs. Checker Matrix</h2>
                 </div>
 
-                <table class="aoa-matrix-table">
-                    <thead>
-                        <tr>
-                            <th colspan="2"></th>
-                            <th colspan="2" class="aoa-matrix-axis-top">Checker</th>
-                        </tr>
-                        <tr>
-                            <th colspan="2"></th>
-                            <th class="aoa-matrix-th">APPROVED</th>
-                            <th class="aoa-matrix-th">REJECTED</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <th rowspan="3" class="aoa-matrix-axis-left"><span>AI</span></th>
-                            <td class="aoa-matrix-row-lbl">
-                                <span class="aoa-pill pill-pass">PASS</span>
-                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">71–100</div>
-                            </td>
-                            <td class="aoa-matrix-cell cell-aligned" data-cell="PASS__APPROVED" onclick="filterCaseTable('CELL:PASS__APPROVED', 'Matrix: AI PASS × Checker APPROVED')">
-                                <div class="aoa-cell-num"><?= (int) ($matrix['PASS']['APPROVED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">True Compliant</div>
-                            </td>
-                            <td class="aoa-matrix-cell cell-fn" data-cell="PASS__REJECTED" onclick="filterCaseTable('CELL:PASS__REJECTED', 'Matrix: AI PASS × Checker REJECTED (False Negatives)')">
-                                <div class="aoa-cell-num"><?= (int) ($matrix['PASS']['REJECTED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">False Negative</div>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td class="aoa-matrix-row-lbl">
-                                <span class="aoa-pill pill-look">NEEDS LOOK</span>
-                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">31–70</div>
-                            </td>
-                            <td class="aoa-matrix-cell cell-gray" data-cell="NEEDS_LOOK__APPROVED" onclick="filterCaseTable('CELL:NEEDS_LOOK__APPROVED', 'Matrix: AI NEEDS LOOK × Checker APPROVED')">
-                                <div class="aoa-cell-num"><?= (int) ($matrix['NEEDS_LOOK']['APPROVED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">Escalated &rarr; Cleared</div>
-                            </td>
-                            <td class="aoa-matrix-cell cell-gray" data-cell="NEEDS_LOOK__REJECTED" onclick="filterCaseTable('CELL:NEEDS_LOOK__REJECTED', 'Matrix: AI NEEDS LOOK × Checker REJECTED')">
-                                <div class="aoa-cell-num"><?= (int) ($matrix['NEEDS_LOOK']['REJECTED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">Escalated &rarr; Rejected</div>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td class="aoa-matrix-row-lbl">
-                                <span class="aoa-pill pill-fail">FAIL</span>
-                                <div style="font-size:10.5px;color:#64748B;margin-top:3px;font-weight:600;">0–30</div>
-                            </td>
-                            <td class="aoa-matrix-cell cell-fp" data-cell="FAIL__APPROVED" onclick="filterCaseTable('CELL:FAIL__APPROVED', 'Matrix: AI FAIL × Checker APPROVED (False Positives)')">
-                                <div class="aoa-cell-num"><?= (int) ($matrix['FAIL']['APPROVED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">False Positive</div>
-                            </td>
-                            <td class="aoa-matrix-cell cell-aligned" data-cell="FAIL__REJECTED" onclick="filterCaseTable('CELL:FAIL__REJECTED', 'Matrix: AI FAIL × Checker REJECTED')">
-                                <div class="aoa-cell-num"><?= (int) ($matrix['FAIL']['REJECTED'] ?? 0) ?></div>
-                                <div class="aoa-cell-tag">True Breach</div>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+                <div class="aoa-matrix-grid" role="grid" aria-label="AI vs Checker Matrix">
+                    <!-- Header Row: Diagonal AI \ Checker Corner + APPROVED + REJECTED -->
+                    <div class="aoa-matrix-corner" aria-hidden="true">
+                        <svg preserveAspectRatio="none" viewBox="0 0 100 100">
+                            <polygon points="0,0 100,0 100,100" fill="#EEF2FF"/>
+                            <polygon points="0,0 0,100 100,100" fill="#F8FAFC"/>
+                            <line x1="0" y1="0" x2="100" y2="100" stroke="#C7D2FE" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+                        </svg>
+                        <span class="corner-checker">Checker</span>
+                        <span class="corner-ai">AI</span>
+                    </div>
+                    <div class="aoa-matrix-th">APPROVED</div>
+                    <div class="aoa-matrix-th">REJECTED</div>
+
+                    <!-- Row 1: AI PASS -->
+                    <div class="aoa-matrix-row-lbl">
+                        <span class="aoa-pill pill-pass">PASS</span>
+                        <span style="font-size:10.5px;color:#64748B;font-weight:600;">71–100</span>
+                    </div>
+                    <div class="aoa-matrix-cell cell-aligned" data-cell="PASS__APPROVED" title="True Compliant: AI PASS × Checker APPROVED" onclick="filterCaseTable('CELL:PASS__APPROVED', 'Matrix: AI PASS × Checker APPROVED')">
+                        <span class="aoa-cell-num"><?= (int) ($matrix['PASS']['APPROVED'] ?? 0) ?></span>
+                    </div>
+                    <div class="aoa-matrix-cell cell-fn" data-cell="PASS__REJECTED" title="False Negative: AI PASS × Checker REJECTED" onclick="filterCaseTable('CELL:PASS__REJECTED', 'Matrix: AI PASS × Checker REJECTED (False Negative)')">
+                        <span class="aoa-cell-num"><?= (int) ($matrix['PASS']['REJECTED'] ?? 0) ?></span>
+                    </div>
+
+                    <!-- Row 2: AI NEEDS LOOK -->
+                    <div class="aoa-matrix-row-lbl">
+                        <span class="aoa-pill pill-look">NEEDS LOOK</span>
+                        <span style="font-size:10.5px;color:#64748B;font-weight:600;">31–70</span>
+                    </div>
+                    <div class="aoa-matrix-cell cell-gray" data-cell="NEEDS_LOOK__APPROVED" title="Escalated to Checker → Approved" onclick="filterCaseTable('CELL:NEEDS_LOOK__APPROVED', 'Matrix: AI NEEDS LOOK × Checker APPROVED')">
+                        <span class="aoa-cell-num"><?= (int) ($matrix['NEEDS_LOOK']['APPROVED'] ?? 0) ?></span>
+                    </div>
+                    <div class="aoa-matrix-cell cell-gray" data-cell="NEEDS_LOOK__REJECTED" title="Escalated to Checker → Rejected" onclick="filterCaseTable('CELL:NEEDS_LOOK__REJECTED', 'Matrix: AI NEEDS LOOK × Checker REJECTED')">
+                        <span class="aoa-cell-num"><?= (int) ($matrix['NEEDS_LOOK']['REJECTED'] ?? 0) ?></span>
+                    </div>
+
+                    <!-- Row 3: AI FAIL -->
+                    <div class="aoa-matrix-row-lbl">
+                        <span class="aoa-pill pill-fail">FAIL</span>
+                        <span style="font-size:10.5px;color:#64748B;font-weight:600;">0–30</span>
+                    </div>
+                    <div class="aoa-matrix-cell cell-fp" data-cell="FAIL__APPROVED" title="False Positive: AI FAIL × Checker APPROVED" onclick="filterCaseTable('CELL:FAIL__APPROVED', 'Matrix: AI FAIL × Checker APPROVED (False Positive)')">
+                        <span class="aoa-cell-num"><?= (int) ($matrix['FAIL']['APPROVED'] ?? 0) ?></span>
+                    </div>
+                    <div class="aoa-matrix-cell cell-aligned" data-cell="FAIL__REJECTED" title="True Breach: AI FAIL × Checker REJECTED" onclick="filterCaseTable('CELL:FAIL__REJECTED', 'Matrix: AI FAIL × Checker REJECTED')">
+                        <span class="aoa-cell-num"><?= (int) ($matrix['FAIL']['REJECTED'] ?? 0) ?></span>
+                    </div>
+                </div>
             </div>
 
             <!-- Right: Recurring AI Errors Frequently Corrected by Checkers -->
@@ -1253,19 +1268,31 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
     </main>
 
     <script>
-    function switchLedgerTab(tab) {
+    window.__aoaActiveTab = 'cases';
+    window.__aoaFilterCode = 'ALL';
+    window.__aoaFilterLabel = '';
+
+    function switchLedgerTab(tab, skipScroll) {
+        window.__aoaActiveTab = tab;
         var isTrace = (tab === 'trace');
-        document.getElementById('ledgerPanelCases').style.display = isTrace ? 'none' : 'block';
-        document.getElementById('ledgerPanelTrace').style.display = isTrace ? 'block' : 'none';
-        document.getElementById('tabBtnCases').classList.toggle('active', !isTrace);
-        document.getElementById('tabBtnTrace').classList.toggle('active', isTrace);
-        if (isTrace) {
-            document.getElementById('aoa-ledger-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        var pCases = document.getElementById('ledgerPanelCases');
+        var pTrace = document.getElementById('ledgerPanelTrace');
+        var bCases = document.getElementById('tabBtnCases');
+        var bTrace = document.getElementById('tabBtnTrace');
+        if (pCases) pCases.style.display = isTrace ? 'none' : 'block';
+        if (pTrace) pTrace.style.display = isTrace ? 'block' : 'none';
+        if (bCases) bCases.classList.toggle('active', !isTrace);
+        if (bTrace) bTrace.classList.toggle('active', isTrace);
+        if (isTrace && !skipScroll) {
+            var sec = document.getElementById('aoa-ledger-section');
+            if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
     }
 
-    function filterCaseTable(code, labelText) {
-        switchLedgerTab('cases');
+    function filterCaseTable(code, labelText, skipScroll) {
+        window.__aoaFilterCode = code;
+        window.__aoaFilterLabel = labelText || '';
+        switchLedgerTab('cases', true);
         var rows = document.querySelectorAll('.aoa-case-row');
         var banner = document.getElementById('aoaActiveFilterBanner');
         var lbl = document.getElementById('aoaActiveFilterLabel');
@@ -1279,7 +1306,7 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
 
         if (code === 'ALL') {
             rows.forEach(function(r) { r.style.display = ''; });
-            banner.style.display = 'none';
+            if (banner) banner.style.display = 'none';
             return;
         }
 
@@ -1297,9 +1324,12 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             if (match) shown++;
         });
 
-        lbl.textContent = labelText + ' — Showing ' + shown + ' matching ' + (shown === 1 ? 'record' : 'records');
-        banner.style.display = 'flex';
-        document.getElementById('aoa-ledger-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (lbl) lbl.textContent = labelText + ' — Showing ' + shown + ' matching ' + (shown === 1 ? 'record' : 'records');
+        if (banner) banner.style.display = 'flex';
+        if (!skipScroll) {
+            var sec = document.getElementById('aoa-ledger-section');
+            if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
     }
 
     function applyTextSearch(q) {
@@ -1312,6 +1342,20 @@ $totalScored        = (int) ($kpis['total_versions_scored'] ?? 0);
             }
         });
     }
+
+    // Re-apply active tab & filter state automatically whenever Realtime Cross-Role Sync updates <main> in place
+    (function() {
+        var mainEl = document.querySelector('main.aoa-main');
+        if (!mainEl || typeof MutationObserver === 'undefined') return;
+        var obs = new MutationObserver(function() {
+            if (window.__aoaActiveTab === 'trace') {
+                switchLedgerTab('trace', true);
+            } else if (window.__aoaFilterCode && window.__aoaFilterCode !== 'ALL') {
+                filterCaseTable(window.__aoaFilterCode, window.__aoaFilterLabel, true);
+            }
+        });
+        obs.observe(mainEl, { childList: true });
+    })();
     </script>
     <?php if (function_exists('wp_footer')) wp_footer(); ?>
 </body>

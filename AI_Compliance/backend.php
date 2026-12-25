@@ -9160,6 +9160,9 @@ if (!function_exists('pcs_run_ai_scoring_for_version_unified')) {
                 }
             }
         }
+        if (function_exists('pcs_bump_sync_version')) {
+            pcs_bump_sync_version();
+        }
 
         } finally {
             if (function_exists('pcs_internal')) {
